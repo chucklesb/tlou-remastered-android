@@ -15,8 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # known executable patch table may replace one source member in tools.zip.
 PREPARER_SOURCES = {"android/tlou_patches.py"}
 PACKAGING_ONLY = {"android/bionic/reuse_apk.py", "android/tests/test_launcher_reuse.py",
-                  "android/tests/test_submesh_bounds.py", "android/tests/test_tlou_patches.py",
-                  "android/STATIC_SUBMESH_CRASH_20261106.md"}
+                  "android/tests/test_submesh_bounds.py", "android/tests/test_tlou_patches.py"}
 
 
 def unchanged():
