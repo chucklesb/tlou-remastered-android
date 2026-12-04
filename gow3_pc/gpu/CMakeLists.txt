@@ -95,10 +95,6 @@ find_program(GLSLANG_COMPILER NAMES glslang glslangValidator REQUIRED)
 set(SIRIT_USE_SYSTEM_SPIRV_HEADERS OFF CACHE BOOL "" FORCE)
 add_subdirectory(third_party/sirit EXCLUDE_FROM_ALL)
 
-# gow3: FSR 3.1 temporal upscaling / frame generation, native Vulkan (MIT, FireBurn/FSR-Vulkan).
-set(FFX_VK_PORTABLE_BUILD_TESTS OFF CACHE BOOL "" FORCE)
-set(FFX_VK_PORTABLE_BUILD_PROBE OFF CACHE BOOL "" FORCE)
-add_subdirectory(third_party/fsr-vulkan EXCLUDE_FROM_ALL)
 
 # Host shaders -> headers (same scheme as shadPS4's host_shaders/CMakeLists.txt).
 set(SHADER_SRC ${CMAKE_CURRENT_SOURCE_DIR}/shadps4/video_core/host_shaders)
@@ -172,7 +168,6 @@ target_compile_definitions(gow3gpu PRIVATE BOOST_ASIO_STANDALONE NDEBUG)
 target_compile_options(gow3gpu PRIVATE -Wno-deprecated-declarations -Wno-missing-field-initializers)
 # Runtime symbols (runtime_memory_*, runtime_process_*) resolve against gow3-probe.
 target_link_options(gow3gpu PRIVATE -Wl,--allow-shlib-undefined)
-target_link_libraries(gow3gpu PRIVATE ffx-vulkan::portable)
 if(NOT TARGET fmt::fmt-header-only)
     message(FATAL_ERROR "ARM64 build requires fmt::fmt-header-only (cross target/host ABI protection)")
 endif()
@@ -182,10 +177,7 @@ target_link_libraries(gow3gpu PUBLIC Vulkan::Headers ${TLOU_FMT_TARGET} Boost::h
 target_include_directories(gow3gpu PRIVATE third_party/xbyak)
 target_compile_definitions(gow3gpu PRIVATE VK_USE_PLATFORM_ANDROID_KHR GOW3_NO_SDL=1)
 target_include_directories(gow3gpu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../tools/android/present)
-# The FFX library (ffx-vulkan::portable) calls the Vulkan C API directly; those imports bind
-# to Android's system Vulkan loader, while the main renderer keeps its selected Vulkan ICD
-# through vk_driver_loader.cpp.
-target_link_libraries(gow3gpu PRIVATE nativewindow android log dl vulkan)
+target_link_libraries(gow3gpu PRIVATE nativewindow android log dl)
 # The GPU shared object invokes HLE memory/thread/guest CPU APIs implemented
 # by gow3-probe and libgow3cpu.so. Android's NDK applies --no-undefined
 # by default; defer these symbols until the final executable's -rdynamic

@@ -18,11 +18,6 @@ export PATH="$headers/bin:$PATH"
 export PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig:$prefix/share/pkgconfig"
 export PKG_CONFIG_PATH=$PKG_CONFIG_LIBDIR
 unset PKG_CONFIG_SYSROOT_DIR
-for patch in gow3_pc/gpu/patches/fsr-vulkan/*.patch; do
-    if ! git -C gow3_pc/gpu/third_party/fsr-vulkan apply --reverse --check "$root/$patch" 2>/dev/null; then
-        git -C gow3_pc/gpu/third_party/fsr-vulkan apply "$root/$patch"
-    fi
-done
 # TLOU PC gains ~10% from trained PGO+LTO; an x86 profile cannot train ARM64.
 # Reuse its LTO setup for the Android GPU only. Can disable at build time with
 # TLOU_ANDROID_LTO=OFF; this is a binary setting, not a launcher experiment.

@@ -31,8 +31,7 @@ Each keeps its own license, shipped with its source:
 - **CPU translation:** [FEX-Emu](https://github.com/FEX-Emu/FEX).
 - **Vulkan drivers:** [Mesa / Turnip](https://gitlab.freedesktop.org/mesa/mesa) and
   [libadrenotools](https://github.com/bylaws/libadrenotools).
-- **Renderer libraries:** AMD FSR ([FSR-Vulkan](https://github.com/FireBurn/FSR-Vulkan)), imgui,
-  magic_enum, miniz, xbyak, sirit, half.
+- **Renderer libraries:** imgui, magic_enum, miniz, xbyak, sirit, half.
 - **Runtime and installer:** SDL3, FFmpeg, CPython, LibAtrac9 and the PKG extraction tools.
 
 ## License

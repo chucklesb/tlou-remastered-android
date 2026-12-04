@@ -1,6 +1,3 @@
-[submodule "gow3_pc/gpu/third_party/fsr-vulkan"]
-	path = gow3_pc/gpu/third_party/fsr-vulkan
-	url = https://github.com/FireBurn/FSR-Vulkan.git
 [submodule "gow3_pc/gpu/third_party/imgui"]
 	path = gow3_pc/gpu/third_party/imgui
 	url = https://github.com/ocornut/imgui.git
