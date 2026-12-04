@@ -110,8 +110,8 @@ build procedure. Documentation changes alone do not require generating an APK.
   FelipePrado0 / SpartanPort, SuperMedo, HayatoG and the shadPS4 video core.
 - Other bundled components retain their own licenses, including SDL3, FFmpeg,
   CPython, LibAtrac9 and the PKG extraction tools. See [LICENSE](LICENSE) and
-  the licenses shipped with the installer components. Detailed inherited attribution
-  is retained in the [historical PC documentation](docs/PC_PORT_REFERENCE.md).
+  the licenses shipped with the installer components. Detailed attribution
+  is in [CREDITS](docs/CREDITS.md).
 
 Project code is licensed under **GPL-2.0-or-later**. No game files are included
 in this repository or APK. This is an unofficial project, unaffiliated with
