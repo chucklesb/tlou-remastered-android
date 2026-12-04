@@ -17,9 +17,6 @@ are included here.
 
 ## Contributed code
 
-- The camera motion for temporal anti-aliasing (`CameraMotion::OnVelocityConstants` and the
-  motion vector mode) comes from SuperMedo's PS4 port ([GitHub](https://github.com/Supermedo),
-  GPL v2).
 - The faster guest condition variables and the idle job worker patch's method come from
   BilalReloaded's
   [Uncharted: The Nathan Drake Collection port](https://github.com/bc160201983/Uncharted-The-Nathan-Drake-Collection-PC-port).

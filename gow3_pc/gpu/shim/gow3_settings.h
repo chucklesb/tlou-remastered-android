@@ -17,18 +17,9 @@
 namespace Gow3Settings {
 
 enum Upscaler : int { UpscalerOff = 0, UpscalerCount };
-enum Preset : int { NativeAA = 0, Quality, Balanced, Performance, UltraPerformance, PresetCount };
-
-/// Live output resolutions: the upscaler's output and the UI host targets.
-inline constexpr int OutputWidths[] = {1280, 1920, 2560, 3840};
-inline constexpr int OutputHeights[] = {720, 1080, 1440, 2160};
-inline constexpr int OutputCount = 4;
-inline constexpr int OutputDefault = 1; ///< 1920x1080, the game's own size
 
 struct Values {
     std::atomic<int> upscaler{UpscalerOff};
-    std::atomic<int> preset{NativeAA};
-    std::atomic<bool> jitter{true};
     std::atomic<bool> object_motion{true};
     std::atomic<bool> show_fps{false};
     /// Performance overlay (gow3_perf_stats.h): items shown, font size and background opacity
@@ -76,11 +67,6 @@ struct Values {
     /// rate patch does not apply to this game build.
     std::atomic<int> applied_engine_fps{120};
     bool startup_deferred_readback = true, startup_stale_readback = true;
-    std::atomic<int> active_render_width{1920}, active_render_height{1080};
-    std::atomic<int> output_res{OutputDefault}; ///< index into OutputWidths
-    /// Live resolution and preset changes (run.sh): 0 off by default (startup patch, fastest
-    /// on the Steam Deck and older GPUs), -1 auto (strong discrete GPUs), 1 on. On restart.
-    std::atomic<int> live_resolution{0};
 
     /// Controls (gow3gpu.h Gow3Controls; the menu's Controls tab). The maps are guarded by
     /// ControlsMutex(); a change calls ControlsChanged() so the pad reapplies them.
@@ -103,11 +89,7 @@ struct Values {
     /// object fade distance, sun and point/spot light shadow distances.
     std::atomic<int> fade_distance{100}, sun_shadow_distance{100}, light_shadow_distance{100};
 
-    /// Startup settings for the explicit GOW3_RENDER_RES compatibility patch only.
-    int startup_preset = NativeAA;
     bool startup_object_motion = true;
-    int startup_output_res = OutputDefault;
-    int startup_live_resolution = 0;
 };
 
 Values& Get();
@@ -122,10 +104,6 @@ int ParsePrompts(const std::string& value);
 
 /// Reads the file, then the environment overrides. Called once at start.
 void Load();
-/// Startup-patched scene dimensions cannot change until run.sh prepares a new image.
-bool FixedRenderSession();
-int RenderPreset();
-bool ResolutionNeedsRestart();
 /// A startup graphics option differs from the one this launch started with.
 bool GraphicsNeedRestart();
 /// Writes the file (menu changes).
@@ -135,9 +113,6 @@ using KeyValues = std::vector<std::pair<std::string, std::string>>;
 KeyValues Current();
 void Save();
 
-/// Render resolution divisor of a preset (1.0 native, 1.5 quality, ...).
-float PresetScale(int preset);
-const char* PresetName(int preset);
 const char* UpscalerName(int upscaler);
 
 } // namespace Gow3Settings

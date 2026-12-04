@@ -118,10 +118,6 @@ void Set(Values& v, const std::string& key, const std::string& value) {
                 v.upscaler = u;
             }
         }
-    } else if (key == "preset") {
-        v.preset = std::clamp(i, 0, PresetCount - 1);
-    } else if (key == "jitter") {
-        v.jitter = i != 0;
     } else if (key == "object_motion") {
         v.object_motion = i != 0;
     } else if (key == "show_fps") {
@@ -166,14 +162,6 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         v.blue_orb_multiplier = Gow3Orbs::ClampMultiplier(f);
     } else if (key == "gold_orb_multiplier") {
         v.gold_orb_multiplier = Gow3Orbs::ClampMultiplier(f);
-    } else if (key == "live_resolution") {
-        v.live_resolution = value == "auto" ? -1 : std::clamp(i, 0, 1);
-    } else if (key == "output_res") {
-        for (int r = 0; r < OutputCount; ++r) {
-            if (value == std::to_string(OutputWidths[r]) + "x" + std::to_string(OutputHeights[r])) {
-                v.output_res = r;
-            }
-        }
     }
 }
 
@@ -234,15 +222,8 @@ void Load() {
         std::printf("Settings: %s\n", Path());
     }
     // Environment overrides (scripts, A/B tests).
-    if (const char* env = std::getenv("GOW3_UPSCALER")) {
-        v.upscaler = UpscalerOff;
-        for (int u = 0; u < UpscalerCount; ++u) {
-            if (std::strcmp(env, UpscalerName(u)) == 0) v.upscaler = u;
-        }
-    }
     const std::pair<const char*, const char*> env_keys[] = {
-        {"GOW3_JITTER", "jitter"},
-        {"GOW3_UPSCALE_PRESET", "preset"},            {"GOW3_OBJECT_MOTION", "object_motion"},
+        {"GOW3_OBJECT_MOTION", "object_motion"},
         {"GOW3_ASYNC_SHADERS", "async_shaders"},      {"GOW3_DEFERRED_READBACK", "deferred_readback"},
         // Mobile FPS unlock must update the same live VSync state used by
         // VideoOutDriver::paced_period, not just the Android present client.
@@ -262,10 +243,7 @@ void Load() {
             Set(v, key, value);
         }
     }
-    v.startup_preset = v.preset;
     v.startup_object_motion = v.object_motion;
-    v.startup_output_res = v.output_res;
-    v.startup_live_resolution = v.live_resolution;
     v.startup_render_resolution = v.render_resolution;
     v.startup_engine_fps = v.engine_fps;
     const char* applied = std::getenv("GOW3_ENGINE_FPS");
@@ -283,21 +261,6 @@ bool GraphicsNeedRestart() {
            v.stale_readback != v.startup_stale_readback;
 }
 
-bool FixedRenderSession() {
-    const char* size = std::getenv("GOW3_RENDER_RES");
-    return size && size[0];
-}
-
-int RenderPreset() {
-    const auto& v = Get();
-    return FixedRenderSession() ? v.startup_preset : v.preset.load();
-}
-
-bool ResolutionNeedsRestart() {
-    const auto& v = Get();
-    return FixedRenderSession() &&
-        (v.preset != v.startup_preset || v.output_res != v.startup_output_res);
-}
 
 namespace {
 
@@ -342,10 +305,8 @@ KeyValues Current() {
     const auto& v = Get();
     std::string text;
     Append(text,
-                 "upscaler=%s\npreset=%d\njitter=%d\nobject_motion=%d\nshow_fps=%d\n",
-                 UpscalerName(v.upscaler), v.preset.load(), int(v.jitter.load()),
-                 int(v.object_motion.load()), int(v.show_fps.load()));
-    Append(text, "output_res=%dx%d\n", OutputWidths[v.output_res], OutputHeights[v.output_res]);
+                 "upscaler=%s\nobject_motion=%d\nshow_fps=%d\n",
+                 UpscalerName(v.upscaler), int(v.object_motion.load()), int(v.show_fps.load()));
     Append(text,
                  "overlay_fps=%d\noverlay_frametime=%d\noverlay_upscaler=%d\noverlay_gpu=%d\n"
                  "overlay_cpu=%d\noverlay_ram=%d\noverlay_vram=%d\noverlay_scale=%d\noverlay_corner=%d\n"
@@ -364,9 +325,6 @@ KeyValues Current() {
                  int(v.fsr1.load()), int(v.rcas.load()), v.rcas_strength.load(), v.frames_queued.load(),
                  int(v.deferred_readback.load()), int(v.stale_readback.load()),
                  int(v.restart_unconfirmed.load()));
-    // Read by run.sh at start.
-    Append(text, "live_resolution=%s\n", v.live_resolution < 0 ? "auto"
-                                                  : v.live_resolution ? "1" : "0");
     static const char* const shortcuts[] = {"lt_r3", "view_menu", "keyboard", "custom"};
     Append(text, "menu_shortcut=%s\n", shortcuts[std::clamp(v.menu_shortcut.load(), 0, 3)]);
     Append(text, "fade_distance=%d\nsun_shadow_distance=%d\nlight_shadow_distance=%d\n", v.fade_distance.load(),
@@ -419,16 +377,6 @@ void Save() {
     synced = ours;
 }
 
-float PresetScale(int preset) {
-    static constexpr float scales[PresetCount] = {1.0f, 1.5f, 1.7f, 2.0f, 3.0f};
-    return scales[std::clamp(preset, 0, PresetCount - 1)];
-}
-
-const char* PresetName(int preset) {
-    static constexpr const char* names[PresetCount] = {"Native AA", "Quality", "Balanced",
-                                                       "Performance", "Ultra Performance"};
-    return names[std::clamp(preset, 0, PresetCount - 1)];
-}
 
 const char* UpscalerName(int upscaler) {
     static constexpr const char* names[UpscalerCount] = {"off"};

@@ -87,12 +87,6 @@ final class PortSettings {
         final String scaledPreset=resolution.equals("720")?"1":
             resolution.equals("540")?"3":resolution.equals("360")?"4":null;
         env.put("TLOU_EXPECT_SCENE_SIZE","1920x1080");
-        env.put("GOW3_UPSCALER","off");
-        env.put("GOW3_OUTPUT_RES","1920x1080");
-        env.remove("GOW3_RENDER_RES");
-        env.remove("GOW3_UPSCALE_PRESET");
-        env.remove("TLOU_SPATIAL_SCENE");
-        env.remove("TLOU_HOST_SCENE_MODE");
         if(scaledPreset!=null) {
             final String actualSize=resolution.equals("720")?"1280x720":
                 resolution.equals("540")?"960x540":"640x360";
@@ -225,9 +219,7 @@ final class PortSettings {
         result.append("; host-scene=")
               .append(env.getOrDefault("TLOU_EXPECT_HOST_SCENE","native"));
         result.append("; scene-composite=")
-              .append(env.containsKey("TLOU_UNIFIED_GUEST_UI")?"unified-direct-no-ui-blit":
-                      env.containsKey("TLOU_SPATIAL_SCENE")?"proxy-spatial-compat":"native");
-        result.append("; temporal-fsr=off");
+              .append(env.containsKey("TLOU_UNIFIED_GUEST_UI")?"unified-direct-no-ui-blit":"native");
         result.append("; frames-in-flight=").append(env.getOrDefault("GOW3_FRAMES_IN_FLIGHT","0"));
         result.append("; geometry-sync=full");
         result.append("; async-global-protect=").append(env.containsKey("GOW3_ASYNC_READBACK")?"on":"off");

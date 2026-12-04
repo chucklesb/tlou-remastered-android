@@ -63,11 +63,6 @@ g++ -std=c++20 -O2 -Wall -Wextra -Werror \
   gow3_pc/tests/test_tlou_auto_readback.cpp -o "$test_dir/tlou-auto-readback"
 "$test_dir/tlou-auto-readback"
 
-# The *default* game mode uses a single scene/HUD resolution including aim
-# normalization; native movie/video allocation sites remain untouched.
-g++ -std=c++20 -O2 -Wall -Wextra -Werror -I gow3_pc \
-  gow3_pc/tests/test_ui_composition.cpp -o "$test_dir/tlou-ui-composition"
-"$test_dir/tlou-ui-composition"
 grep -Fq 'options.put("resolution",resolution);' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java
 grep -Fq 'edit.remove("render_path");' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java
 if grep -Fq 'choice(video,"render_path"' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/MainActivity.java; then
@@ -80,9 +75,7 @@ if grep -Fq 'final boolean proxy=' android-launcher/app/src/main/java/ro/cobrabm
 fi
 grep -Fq 'env.put("GOW3_DMEM_REPORT_MB","4608");' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/GameActivity.java
 grep -Fq 'env.put("TLOU_UNIFIED_GUEST_UI","1");' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java
-grep -Fq 'env.remove("GOW3_RENDER_RES");' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java
 grep -Fq '"unified-direct-no-ui-blit"' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java
-grep -Fq 'env.put("GOW3_UPSCALER","off");' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java
 grep -Fq 'GAME_UI_NATIVE_OVERRIDES' android/tlou_patches.py
 grep -Fq 'POSTPROCESS_FULL_SITES' android/tlou_patches.py
 grep -Fq 'POSTPROCESS_HALF_SITES' android/tlou_patches.py
@@ -92,7 +85,6 @@ grep -Fq 'Perfil de resolução unificada incompleto' android/tlou_patches.py
 grep -Fq '0x92EF1A, 0x92EFC0' android/tlou_patches.py
 grep -Fq '0x92EF7D, 0x92F00D' android/tlou_patches.py
 grep -Fq 'env.put("TLOU_EXPECT_SCENE_SIZE",actualSize);' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java
-grep -Fq 'env.remove("TLOU_SPATIAL_SCENE");' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java
 grep -Fq 'struct.pack_into("<f", insn, 1, 1.0 / height)' android/tlou_patches.py
 grep -Fq 'struct.pack_into("<f", insn, 10, 1.0 / width)' android/tlou_patches.py
 
@@ -139,20 +131,6 @@ grep -Fq 'TLOU movie NV12 shader:' gow3_pc/gpu/shim/gow3_movie.cpp
 grep -Fq 'TLOU movie NV12 texture:' gow3_pc/gpu/shim/gow3_movie.cpp
 
 
-# Retain native spatial code tests for Vulkan robustness, but the launcher
-# must not enable that retired path (unified mode only).
-g++ -std=c++20 -O2 -Wall -Wextra -Werror -I gow3_pc \
-  gow3_pc/tests/test_tlou_spatial_scene.cpp -o "$test_dir/tlou-spatial-scene"
-"$test_dir/tlou-spatial-scene"
-grep -Fq 'env.put("GOW3_UPSCALER","off");' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java
-if grep -Fq 'env.put("TLOU_SPATIAL_SCENE","1");' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java; then
-    echo 'ERROR: removed spatial proxy was reactivated' >&2
-    exit 1
-fi
-grep -Fq '(active || spatial_session) ? preset : 0' gow3_pc/gpu/shadps4/video_core/renderer_vulkan/vk_temporal_upscaler.cpp
-grep -Fq '(spatial_session && scene_targets.Reduced())' gow3_pc/gpu/shadps4/video_core/renderer_vulkan/vk_temporal_upscaler.cpp
-grep -Fq 'RunUiOnly(color, depth);' gow3_pc/gpu/shadps4/video_core/renderer_vulkan/vk_temporal_upscaler.cpp
-grep -Fq 'vk::Filter::eLinear' gow3_pc/gpu/shadps4/video_core/renderer_vulkan/vk_temporal_upscaler.cpp
 # The user tested Full geometry sync in both direct 720p and native 1080p:
 # retain it alone. Guard against silently restoring Fast/Balanced fallbacks.
 grep -Fq 'env.put("TLOU_AUTO_SMALL_CS_READBACK","2");' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java

@@ -374,8 +374,6 @@ public final class GameActivity extends Activity {
             env.put("GOW3_VSYNC","1");
             // Desktop temporal injections target updated game shaders. Keep the
             // original render path until those hashes are validated on Android.
-            env.put("GOW3_UPSCALER","off");
-            env.put("GOW3_JITTER","0");
             env.put("GOW3_OBJECT_MOTION","0");
             env.put("GOW3_FSR1","0");
             env.put("GOW3_RCAS","0");
