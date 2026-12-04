@@ -20,15 +20,13 @@ are included here.
 - The camera motion for temporal anti-aliasing (`CameraMotion::OnVelocityConstants` and the
   motion vector mode) comes from SuperMedo's PS4 port ([GitHub](https://github.com/Supermedo),
   GPL v2).
-- Windows red-zone protection and the reader-preferring memory table lock come from HayatoG's
-  [tlou_pc](https://github.com/HayatoG/tlou_pc) (GPL-2.0-or-later); the protection follows
-  shadPS4's design.
-- The 1 ms timer, the power throttling opt-out, the faster guest condition variables, the idle
-  job worker patch's method and the package's Python copy come from BilalReloaded's
+- The faster guest condition variables and the idle job worker patch's method come from
+  BilalReloaded's
   [Uncharted: The Nathan Drake Collection port](https://github.com/bc160201983/Uncharted-The-Nathan-Drake-Collection-PC-port).
-- **NVIDIA DLSS:** the DLSS bridge is adapted from
-  [IFreemz/shadPS4-Bloodborne-DLSS-FSR](https://github.com/IFreemz/shadPS4-Bloodborne-DLSS-FSR)
-  (MIT). NVIDIA, RTX and DLSS are trademarks of NVIDIA Corporation.
+- **NVIDIA DLSS:** the renderer's DLSS interface (`vk_dlss.cpp`, which reports DLSS as
+  unavailable on Android) comes from
+  [IFreemz/shadPS4-Bloodborne-DLSS-FSR](https://github.com/IFreemz/shadPS4-Bloodborne-DLSS-FSR).
+  NVIDIA, RTX and DLSS are trademarks of NVIDIA Corporation.
 - **AMD FSR 4:** the v07 INT8 model as built by [Q2RTX](https://github.com/FireBurn/Q2RTX) from
   AMD's MIT-licensed FidelityFX SDK source.
 

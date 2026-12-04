@@ -6,13 +6,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
-#ifdef _WIN32
-#include <windows.h>
-#undef near
-#else
 #include <ucontext.h>
 #include <unistd.h>
-#endif
 #include "common/arch.h"
 #include "common/rdtsc.h"
 #include "../../src/guest_cpu.h"
@@ -91,11 +86,6 @@ extern "C" void gow3gpu_dump_guest_writes(void* ucontext) {
     if (Mode() == 0) {
         return;
     }
-#ifdef _WIN32
-    // The loader passes EXCEPTION_POINTERS (see signal_context.cpp).
-    const CONTEXT* c = static_cast<const EXCEPTION_POINTERS*>(ucontext)->ContextRecord;
-    const std::uint64_t regs[] = {c->Rax, c->Rbx, c->Rcx, c->Rdx, c->Rsi, c->Rdi, c->R14, c->R15};
-#else
     // ARM64 host ucontext registers are not guest x86 registers. Query the
     // actual suspended FEX guest state instead of interpreting AArch64 as x86.
     GuestRegs guest{};
@@ -103,7 +93,6 @@ extern "C" void gow3gpu_dump_guest_writes(void* ucontext) {
     const auto* g = guest.gpr;
     const std::uint64_t regs[] = {g[GUEST_RAX], g[GUEST_RBX], g[GUEST_RCX], g[GUEST_RDX],
                                   g[GUEST_RSI], g[GUEST_RDI], g[GUEST_R14], g[GUEST_R15]};
-#endif
     const char* names[] = {"rax", "rbx", "rcx", "rdx", "rsi", "rdi", "r14", "r15"};
     for (int i = 0; i < 8; ++i) {
         std::fprintf(stderr, "Write log: %s=%#llx\n", names[i], (unsigned long long)regs[i]);

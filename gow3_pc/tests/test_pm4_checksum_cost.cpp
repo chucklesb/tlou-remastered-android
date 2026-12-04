@@ -8,10 +8,8 @@
 #include <cstring>
 #include <random>
 #include <vector>
-#ifndef _WIN32
 #include <sys/mman.h>
 #include <unistd.h>
-#endif
 using namespace AmdGpu::Detail;
 using Hash=std::uint64_t(*)(std::uint64_t,const std::uint32_t*,std::uint32_t);
 double Measure(Hash hash,std::uint32_t count,std::uint64_t& result) {
@@ -41,7 +39,6 @@ int main(int argc,char** argv) {
     const std::array<std::uint32_t,8> first{1,2,3,4,5,6,7,8},second{9,10,11,12,13,14,15,16};
     assert(PacketChecksum(PacketChecksum(9,first.data(),8),second.data(),8)!=
            PacketChecksum(PacketChecksum(9,second.data(),8),first.data(),8));
-#ifndef _WIN32
     const auto page=static_cast<std::size_t>(sysconf(_SC_PAGESIZE));
     auto* mapping=static_cast<std::uint32_t*>(mmap(nullptr,page*2,PROT_READ|PROT_WRITE,
         MAP_PRIVATE|MAP_ANONYMOUS,-1,0));
@@ -54,7 +51,6 @@ int main(int argc,char** argv) {
         assert(PacketChecksum(987,end_aligned,count)==PacketChecksum(987,copy.data(),count));
     }
     assert(!munmap(mapping,page*2));
-#endif
     std::puts("PASS: identical replay, short-path equivalence, empty input, 100000 mutated packet/seed cases (not a proof of collision absence)");
     std::puts("PASS: packet ordering and every input length ending at an inaccessible page boundary");
     std::printf("XXHash version=%u\n",XXH_versionNumber());

@@ -4,7 +4,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <windows.h>
+#include <sys/mman.h>
 #include "../src/actor_hook.h"
 #include "gow3_actors.h"
 
@@ -33,9 +33,9 @@ int main() {
     assert(!gow3_actor_signature_match(other, sizeof(other)));
     assert(!gow3_actor_signature_match(gow3_actor_original, GOW3_ACTOR_HOOK_LENGTH - 1));
 
-    auto* stub = static_cast<unsigned char*>(
-        VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
-    assert(stub);
+    void* page = mmap(nullptr, 4096, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    assert(page != MAP_FAILED);
+    auto* stub = static_cast<unsigned char*>(page);
     const unsigned n = gow3_actor_build_stub(stub, reinterpret_cast<uintptr_t>(slots),
                                              reinterpret_cast<uintptr_t>(&actor_hook_return));
     assert(n < 256);
@@ -57,5 +57,5 @@ int main() {
     assert(!Gow3Actors::Valid(NAN, 100.0f) && !Gow3Actors::Valid(10.0f, 0.0f));
     assert(!Gow3Actors::Valid(-1.0f, 100.0f) && !Gow3Actors::Valid(200.0f, 100.0f));
     assert(!Gow3Actors::Valid(1.0f, 1e9f) && Gow3Actors::Fraction(NAN, 1.0f) == 0.0f);
-    VirtualFree(stub, 0, MEM_RELEASE);
+    munmap(stub, 4096);
 }

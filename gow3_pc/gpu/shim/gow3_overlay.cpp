@@ -129,16 +129,6 @@ extern "C" void runtime_pad_effective_maps(const char* pad_spec, const char* key
 #include "video_core/renderer_vulkan/vk_frame_capture.h"
 
 // DejaVu Sans (Cyrillic), embedded (third_party/fonts, Bitstream Vera license).
-#ifdef _WIN32
-asm(".section .rdata,\"dr\"\n"
-    ".balign 16\n"
-    ".global gow3_font_ttf\n"
-    "gow3_font_ttf:\n"
-    ".incbin \"" GOW3_FONT_PATH "\"\n"
-    ".global gow3_font_ttf_end\n"
-    "gow3_font_ttf_end:\n"
-    ".text\n");
-#else
 asm(".section .rodata\n"
     ".balign 16\n"
     ".hidden gow3_font_ttf\n"
@@ -149,7 +139,6 @@ asm(".section .rodata\n"
     ".global gow3_font_ttf_end\n"
     "gow3_font_ttf_end:\n"
     ".previous\n");
-#endif
 extern "C" const unsigned char gow3_font_ttf[];
 extern "C" const unsigned char gow3_font_ttf_end[];
 

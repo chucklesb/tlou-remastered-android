@@ -1,9 +1,6 @@
 /* PS4 virtual memory: direct (physical) pool, flexible memory, reservations,
  * protection changes and queries. One sparse memfd backs the whole direct
  * pool, so any mapping of any physical range aliases the same storage.
- * Windows: a pagefile-backed section plays the memfd's part, and the PS4 user range is
- * reserved as one placeholder that views of the section replace (VirtualAlloc2/MapViewOfFile3,
- * as shadPS4 does); see the "host mappings" section below.
  * Guest addresses are placed below 1 TiB (PS4 user range): GPU descriptors
  * encode 40-bit addresses, so host-default 0x7f... addresses would not fit. */
 #define _GNU_SOURCE
@@ -17,13 +14,9 @@
 #include <pthread.h>
 #include <time.h>
 #include <errno.h>
-#ifdef _WIN32
-#include <windows.h>
-#else
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <unistd.h>
-#endif
 /* sceKernelGetDirectMemorySize on retail PS4: 5056 MiB. GOW3_DMEM_MB raises it (the resolution
  * patches above 1080p need about 4 GiB more; run.sh sets it). */
 static int tlou_memory_walk_once;
@@ -68,29 +61,17 @@ _Static_assert(sizeof(BatchEntry)==32,"PS4 batch map entry layout");
  * protection) share it; map/unmap/protect take it exclusively. Both nest: code
  * under the lock may write guest memory, and a GPU-tracked page then faults into
  * runtime_memory_gpu_protect on the same thread. Readers nest because the lock
- * prefers readers (glibc's default rwlock; rwlock_rp.h on Windows); a thread
+ * prefers readers (the C library's default rwlock); a thread
  * holding it exclusively skips relocking.
  * PC v0.1.7: guest arguments/results must be read/written OUTSIDE the VMA
  * lock; a GPU-tracked guest page can fault and drain the rendering pipe,
  * whose worker also needs to look up VMAs. */
-/* Windows: winpthreads' rwlock blocks new readers behind a waiting writer, so a nested reader
- * deadlocks with it; rwlock_rp.h has glibc's reader preference. */
-#ifdef _WIN32
-#include "rwlock_rp.h"
-static RpLock lock=RP_LOCK_INITIALIZER;
-#define table_rdlock() rp_read_lock(&lock)
-#define table_wrlock() rp_write_lock(&lock)
-#define table_rdunlock() rp_read_unlock(&lock)
-#define table_wrunlock() rp_write_unlock(&lock)
-#define table_trywrlock() rp_try_write_lock(&lock)
-#else
 static pthread_rwlock_t lock=PTHREAD_RWLOCK_INITIALIZER;
 #define table_rdlock() pthread_rwlock_rdlock(&lock)
 #define table_wrlock() pthread_rwlock_wrlock(&lock)
 #define table_rdunlock() pthread_rwlock_unlock(&lock)
 #define table_wrunlock() pthread_rwlock_unlock(&lock)
 #define table_trywrlock() pthread_rwlock_trywrlock(&lock)
-#endif
 static __thread unsigned exclusive_depth;
 /* Odd while a writer holds the lock; readers' region caches are valid for one even value. */
 static uint64_t table_generation;
@@ -98,21 +79,12 @@ static uint64_t table_generation;
  * region lock exclusively (a second without frames before a cutscene while the game mapped
  * ~100 1 MiB blocks). map_time_report prints when they took 20 ms or more since the last line. */
 static uint64_t mono_ns(void) {
-#ifdef _WIN32
-    static LARGE_INTEGER frequency;
-    if (!frequency.QuadPart) QueryPerformanceFrequency(&frequency);
-    LARGE_INTEGER now;
-    QueryPerformanceCounter(&now);
-    return (uint64_t)((double)now.QuadPart*1e9/(double)frequency.QuadPart);
-#else
     struct timespec now;
     clock_gettime(CLOCK_MONOTONIC,&now);
     return (uint64_t)now.tv_sec*UINT64_C(1000000000)+(uint64_t)now.tv_nsec;
-#endif
 }
 static uint64_t mt_lock_wait_ns, mt_lock_waits, mt_maps, mt_map_ns, mt_map_host_ns, mt_map_hooks_ns,
-    mt_unmaps, mt_unmap_ns, mt_releases, mt_release_ns, mt_last_report_ns,
-    mt_carves, mt_carve_ns, mt_carve_span, mt_carve_runs;
+    mt_unmaps, mt_unmap_ns, mt_releases, mt_release_ns, mt_last_report_ns;
 static void map_time_report(void) {
     const uint64_t now=mono_ns(), last=__atomic_load_n(&mt_last_report_ns,__ATOMIC_RELAXED);
     if (now-last<UINT64_C(250000000)) return;
@@ -120,16 +92,13 @@ static void map_time_report(void) {
                          __atomic_load_n(&mt_release_ns,__ATOMIC_RELAXED);
     if (total<UINT64_C(20000000)) return;
     if (!__atomic_compare_exchange_n(&mt_last_report_ns,(uint64_t *)&last,now,0,__ATOMIC_RELAXED,__ATOMIC_RELAXED)) return;
-    printf("Runtime: memory map time: %" PRIu64 " maps %.1f ms (Windows mapping %.1f ms, GPU hooks %.1f ms), "
-           "%" PRIu64 " unmaps %.1f ms, %" PRIu64 " releases %.1f ms; region lock waits %" PRIu64 " (%.1f ms); "
-           "Windows carves %" PRIu64 " (%.1f ms, largest span %.1f MiB, %" PRIu64 " protection runs restored)\n",
+    printf("Runtime: memory map time: %" PRIu64 " maps %.1f ms (host mapping %.1f ms, GPU hooks %.1f ms), "
+           "%" PRIu64 " unmaps %.1f ms, %" PRIu64 " releases %.1f ms; region lock waits %" PRIu64 " (%.1f ms)\n",
            __atomic_exchange_n(&mt_maps,0,__ATOMIC_RELAXED),__atomic_exchange_n(&mt_map_ns,0,__ATOMIC_RELAXED)/1e6,
            __atomic_exchange_n(&mt_map_host_ns,0,__ATOMIC_RELAXED)/1e6,__atomic_exchange_n(&mt_map_hooks_ns,0,__ATOMIC_RELAXED)/1e6,
            __atomic_exchange_n(&mt_unmaps,0,__ATOMIC_RELAXED),__atomic_exchange_n(&mt_unmap_ns,0,__ATOMIC_RELAXED)/1e6,
            __atomic_exchange_n(&mt_releases,0,__ATOMIC_RELAXED),__atomic_exchange_n(&mt_release_ns,0,__ATOMIC_RELAXED)/1e6,
-           __atomic_exchange_n(&mt_lock_waits,0,__ATOMIC_RELAXED),__atomic_exchange_n(&mt_lock_wait_ns,0,__ATOMIC_RELAXED)/1e6,
-           __atomic_exchange_n(&mt_carves,0,__ATOMIC_RELAXED),__atomic_exchange_n(&mt_carve_ns,0,__ATOMIC_RELAXED)/1e6,
-           __atomic_exchange_n(&mt_carve_span,0,__ATOMIC_RELAXED)/1048576.0,__atomic_exchange_n(&mt_carve_runs,0,__ATOMIC_RELAXED));
+           __atomic_exchange_n(&mt_lock_waits,0,__ATOMIC_RELAXED),__atomic_exchange_n(&mt_lock_wait_ns,0,__ATOMIC_RELAXED)/1e6);
 }
 static void write_lock(void) {
     if (!exclusive_depth++) {
@@ -149,9 +118,7 @@ static void read_lock(void) { if (!exclusive_depth) table_rdlock(); }
 static void read_unlock(void) { if (!exclusive_depth) table_rdunlock(); }
 static Block blocks[LIMIT];
 static Vma *vmas; static size_t vma_count, vma_capacity;
-#ifndef _WIN32
 static int pool_fd=-1;
-#endif
 static unsigned char *backing_base; /* second view of the pool: host writes bypass guest/GPU page protection */
 #define FLEX_SPAN (UINT64_C(1024) * 1024 * 1024)
 static uint64_t flex_bitmap[FLEX_SPAN/PAGE/64];
@@ -170,216 +137,6 @@ static int host_prot(int prot) {
     /* GPU read/write bits (0x10/0x20) need host access for the future GPU backend. */
     return ((prot & 0x11) ? PROT_READ : 0) | ((prot & 0x22) ? PROT_WRITE|PROT_READ : 0) | ((prot & 4) ? PROT_EXEC|PROT_READ : 0);
 }
-#ifdef _WIN32
-/* ---- host mappings (Windows) ----
- * [USER_MIN,USER_MAX) is covered by regions, each one placeholder or one view of the
- * section. Mapping a range carves it out as a single placeholder first: views overlapping
- * it are unmapped, placeholders coalesced and split, and the parts of views outside the
- * range mapped again with the page protections they had (GPU page tracking included). */
-typedef struct { uintptr_t start, end; uint64_t phys; int mapped; } HostRegion;
-typedef struct { uintptr_t start, end; DWORD protect; } ProtRun;
-static HostRegion *regions; static size_t region_count, region_capacity;
-static HANDLE section;
-static DWORD win_prot(int prot) {
-    if (prot & PROT_EXEC) return (prot & PROT_WRITE) ? PAGE_EXECUTE_READWRITE : (prot & PROT_READ) ? PAGE_EXECUTE_READ : PAGE_EXECUTE;
-    if (prot & PROT_WRITE) return PAGE_READWRITE;
-    return (prot & PROT_READ) ? PAGE_READONLY : PAGE_NOACCESS;
-}
-static void win_fail(const char *what, uintptr_t address, uint64_t size) {
-    fprintf(stderr,"STOP: %s failed at %p (+0x%" PRIx64 "), error %lu\n",what,(void *)address,size,GetLastError());
-    exit(21);
-}
-static size_t region_index(uintptr_t a) { /* first region with end > a */
-    size_t lo=0, hi=region_count;
-    while (lo<hi) { size_t mid=(lo+hi)/2; if (regions[mid].end<=a) lo=mid+1; else hi=mid; }
-    return lo;
-}
-static void region_insert(size_t at, HostRegion r) {
-    if (region_count==region_capacity) {
-        size_t capacity=region_capacity ? region_capacity*2 : 256;
-        HostRegion *next=realloc(regions,capacity*sizeof(*regions));
-        if (!next) { fputs("Out of memory (host regions)\n",stderr); exit(1); }
-        regions=next; region_capacity=capacity;
-    }
-    memmove(regions+at+1,regions+at,(region_count-at)*sizeof(*regions));
-    regions[at]=r; ++region_count;
-}
-static void region_erase(size_t at, size_t n) {
-    memmove(regions+at,regions+at+n,(region_count-at-n)*sizeof(*regions)); region_count-=n;
-}
-/* The guest range is reserved before anything else can be placed there (runtime_start). */
-void runtime_memory_reserve(void) {
-    configure_memory_walk();
-    if (region_count) return;
-    if (!VirtualAlloc2(NULL,(void *)USER_MIN,USER_MAX-USER_MIN,MEM_RESERVE|MEM_RESERVE_PLACEHOLDER,PAGE_NOACCESS,NULL,0))
-        win_fail("reserving the PS4 address range (link with --disable-high-entropy-va)",USER_MIN,USER_MAX-USER_MIN);
-    region_insert(0,(HostRegion){USER_MIN,USER_MAX,0,0});
-}
-static void view_map(const HostRegion *r, DWORD protect) {
-    DWORD initial=protect==PAGE_NOACCESS ? PAGE_READWRITE : protect, old;
-    if (!MapViewOfFile3(section,GetCurrentProcess(),(void *)r->start,r->phys,r->end-r->start,MEM_REPLACE_PLACEHOLDER,initial,NULL,0))
-        win_fail("MapViewOfFile3",r->start,r->end-r->start);
-    if (initial!=protect && !VirtualProtect((void *)r->start,r->end-r->start,protect,&old))
-        win_fail("VirtualProtect",r->start,r->end-r->start);
-}
-static size_t save_protections(uintptr_t start, uintptr_t end, ProtRun **runs, size_t count, size_t *capacity) {
-    for (uintptr_t at=start; at<end;) {
-        MEMORY_BASIC_INFORMATION m;
-        if (!VirtualQuery((void *)at,&m,sizeof(m))) win_fail("VirtualQuery",at,0);
-        uintptr_t next=(uintptr_t)m.BaseAddress+m.RegionSize;
-        if (next>end) next=end;
-        if (count==*capacity) { *capacity=*capacity ? *capacity*2 : 16; *runs=realloc(*runs,*capacity*sizeof(**runs)); }
-        (*runs)[count++]=(ProtRun){at,next,m.Protect};
-        at=next;
-    }
-    return count;
-}
-static uint64_t mono_ns(void);
-
-static size_t carve_host_timed(uintptr_t a, uintptr_t b);
-/* Leaves [a,b) as exactly one unmapped placeholder; returns its region index. */
-static size_t carve_host(uintptr_t a, uintptr_t b) {
-    const uint64_t start=mono_ns();
-    const size_t at=carve_host_timed(a,b);
-    __atomic_add_fetch(&mt_carves,1,__ATOMIC_RELAXED);
-    __atomic_add_fetch(&mt_carve_ns,mono_ns()-start,__ATOMIC_RELAXED);
-    return at;
-}
-static size_t carve_host_timed(uintptr_t a, uintptr_t b) {
-    size_t first=region_index(a), last=first;
-    if (first==region_count || regions[first].start>a) win_fail("guest range outside the reservation",a,b-a);
-    while (last<region_count && regions[last].start<b) ++last;
-    if (regions[last-1].end<b) win_fail("guest range outside the reservation",a,b-a);
-    uintptr_t lo=regions[first].start, hi=regions[last-1].end;
-    if (hi-lo>__atomic_load_n(&mt_carve_span,__ATOMIC_RELAXED)) __atomic_store_n(&mt_carve_span,hi-lo,__ATOMIC_RELAXED);
-    HostRegion left=regions[first], right=regions[last-1];
-    int keep_left=left.mapped && lo<a, keep_right=right.mapped && b<hi;
-    if (first==last-1 && !left.mapped && lo==a && hi==b) return first;
-    ProtRun *runs=NULL; size_t nruns=0, capacity=0, left_runs=0;
-    if (keep_left) left_runs=nruns=save_protections(lo,a,&runs,nruns,&capacity);
-    if (keep_right) nruns=save_protections(b,hi,&runs,nruns,&capacity);
-    for (size_t i=first;i<last;++i) if (regions[i].mapped) {
-        if (!UnmapViewOfFile2(GetCurrentProcess(),(void *)regions[i].start,MEM_PRESERVE_PLACEHOLDER))
-            win_fail("UnmapViewOfFile2",regions[i].start,regions[i].end-regions[i].start);
-    }
-    if (last-first>1 && !VirtualFree((void *)lo,hi-lo,MEM_RELEASE|MEM_COALESCE_PLACEHOLDERS))
-        win_fail("coalescing placeholders",lo,hi-lo);
-    region_erase(first,last-first);
-    region_insert(first,(HostRegion){lo,hi,0,0});
-    size_t at=first;
-    if (lo<a) {
-        if (!VirtualFree((void *)lo,a-lo,MEM_RELEASE|MEM_PRESERVE_PLACEHOLDER)) win_fail("splitting a placeholder",lo,a-lo);
-        regions[at].end=a;
-        region_insert(at+1,(HostRegion){a,hi,0,0});
-        if (keep_left) {
-            regions[at].phys=left.phys; regions[at].mapped=1;
-            view_map(&regions[at],PAGE_READWRITE);
-        }
-        ++at;
-    }
-    if (b<hi) {
-        if (!VirtualFree((void *)a,b-a,MEM_RELEASE|MEM_PRESERVE_PLACEHOLDER)) win_fail("splitting a placeholder",a,b-a);
-        regions[at].end=b;
-        region_insert(at+1,(HostRegion){b,hi,0,0});
-        if (keep_right) {
-            regions[at+1].phys=right.phys+(b-right.start); regions[at+1].mapped=1;
-            view_map(&regions[at+1],PAGE_READWRITE);
-        }
-    }
-    for (size_t i=0;i<nruns;++i) {
-        DWORD old;
-        if (runs[i].protect!=PAGE_READWRITE && !VirtualProtect((void *)runs[i].start,runs[i].end-runs[i].start,runs[i].protect,&old))
-            win_fail("restoring page protection",runs[i].start,runs[i].end-runs[i].start);
-    }
-    (void)left_runs;
-    __atomic_add_fetch(&mt_carve_runs,nruns,__ATOMIC_RELAXED);
-    free(runs);
-    return at;
-}
-/* gow3 19 Oct 2026: a guest mapping is made of views of at most VIEW_CHUNK bytes, cut at
- * VIEW_CHUNK-aligned guest addresses. Windows only unmaps whole views: unmapping 1 MiB of a large
- * mapping (carve_host) unmapped all of it, mapped the rest again and restored every page's
- * protection, about 23 ms each time. A game that unmaps ~100 1 MiB pieces before some
- * cutscenes: a 1-1.8 s freeze. Now it touches at most the two chunks at the ends of the range.
- * Mappings whose address or offset is not 64 KiB aligned stay one view (view offsets must keep
- * the alignment Windows asks for). GOW3_VIEW_CHUNK_MB=0 maps every range as one view, as before. */
-#define VIEW_CHUNK (UINT64_C(2)<<20)
-static int view_chunks(void) {
-    static int on=-1;
-    if (on<0) { const char *env=getenv("GOW3_VIEW_CHUNK_MB"); on=!(env && env[0]=='0'); }
-    return on;
-}
-static int host_map(uintptr_t address, uint64_t size, int prot, int reserved, uint64_t phys) {
-    size_t i=carve_host(address,address+size);
-    if (reserved) return 0;
-    const DWORD protect=win_prot(prot);
-    const uintptr_t end=address+size;
-    const int chunked=view_chunks() && !(address&0xffff) && !(phys&0xffff);
-    for (uintptr_t at=address; at<end; ++i) {
-        uintptr_t next=chunked ? (at/VIEW_CHUNK+1)*VIEW_CHUNK : end;
-        if (next>end) next=end;
-        if (next<end) { /* split the rest off: [at,next) stays at regions[i] */
-            if (!VirtualFree((void *)at,next-at,MEM_RELEASE|MEM_PRESERVE_PLACEHOLDER))
-                win_fail("splitting a placeholder",at,next-at);
-            regions[i].end=next;
-            region_insert(i+1,(HostRegion){next,end,0,0});
-        }
-        regions[i].phys=phys+(at-address); regions[i].mapped=1;
-        view_map(&regions[i],protect);
-        at=next;
-    }
-    return 0;
-}
-static int host_unmap(uintptr_t address, uint64_t size) { carve_host(address,address+size); return 0; }
-static int host_protect(uintptr_t address, uint64_t size, int prot) {
-    DWORD protect=win_prot(prot), old;
-    uintptr_t end=address+size;
-    for (size_t i=region_index(address); i<region_count && regions[i].start<end; ++i) {
-        if (!regions[i].mapped) continue;
-        uintptr_t a=regions[i].start>address ? regions[i].start : address, b=regions[i].end<end ? regions[i].end : end;
-        if (!VirtualProtect((void *)a,b-a,protect,&old)) return -1;
-    }
-    return 0;
-}
-/* Released pages read as zero when reused, like the memfd's punched holes. */
-static void host_discard(uint64_t phys, uint64_t size) { memset(backing_base+phys,0,size); }
-/* gow3 18 Oct 2026: the section is only reserved; pages are committed when the game allocates
- * them (direct allocations, flexible maps), so Windows charges the commit limit for the ~4.8 GB a
- * game uses, not the whole 6+ GB pool at start. A full commit made 16 GB PCs with a small page
- * file fail at start (error 1450) whenever other programs were open. When the commit limit is
- * reached, Windows grows a system-managed page file a moment later: retry for up to 10 s.
- * Committed pages stay committed (a section's pages cannot be decommitted). */
-static int host_commit(uint64_t phys, uint64_t size) {
-    for (int attempt=0;;++attempt) {
-        if (VirtualAlloc(backing_base+phys,size,MEM_COMMIT,PAGE_READWRITE)) {
-            if (attempt) printf("Runtime: committed %" PRIu64 " MiB of guest memory after %d retries (page file grew)\n",size>>20,attempt);
-            return 0;
-        }
-        DWORD error=GetLastError();
-        if (attempt==40 || (error!=ERROR_COMMITMENT_LIMIT && error!=ERROR_NOT_ENOUGH_MEMORY && error!=ERROR_NO_SYSTEM_RESOURCES && error!=ERROR_COMMITMENT_MINIMUM)) {
-            fprintf(stderr,"Runtime: cannot commit %" PRIu64 " MiB of guest memory (error %lu); is the page file large enough?\n",size>>20,error);
-            return -1;
-        }
-        if (!attempt) printf("Runtime: commit limit reached (%" PRIu64 " MiB of guest memory, error %lu): waiting for the page file to grow\n",size>>20,error);
-        /* Not while holding the region table: every GPU upload and tracked-page fault waits on
-         * it. The caller's range is claimed already (block or flexible bits). */
-        int held=exclusive_depth==1;
-        if (held) write_unlock();
-        Sleep(250);
-        if (held) write_lock();
-    }
-}
-/* Direct memory occupies [0,POOL_SIZE) of the section, flexible memory [POOL_SIZE,+FLEX_SPAN). */
-static int pool(void) {
-    if (backing_base) return 0;
-    runtime_memory_reserve();
-    uint64_t bytes=POOL_SIZE+FLEX_SPAN;
-    section=CreateFileMapping2(INVALID_HANDLE_VALUE,NULL,FILE_MAP_ALL_ACCESS,PAGE_EXECUTE_READWRITE,SEC_RESERVE,bytes,NULL,NULL,0);
-    if (!section) { fprintf(stderr,"Runtime: cannot create %" PRIu64 " MiB of guest memory (error %lu); is the page file large enough?\n",bytes>>20,GetLastError()); return -1; }
-    backing_base=MapViewOfFile3(section,GetCurrentProcess(),NULL,0,bytes,0,PAGE_READWRITE,NULL,0);
-    return backing_base ? 0 : -1;
-}
-#else
 /* Direct memory occupies [0,POOL_SIZE) of the memfd, flexible memory [POOL_SIZE,+FLEX_SPAN). */
 static int pool(void) {
     if (pool_fd>=0) return 0;
@@ -403,7 +160,6 @@ static void host_discard(uint64_t phys, uint64_t size) {
     fallocate(pool_fd,FALLOC_FL_PUNCH_HOLE|FALLOC_FL_KEEP_SIZE,(off_t)phys,(off_t)size);
 }
 static int host_commit(uint64_t phys, uint64_t size) { (void)phys; (void)size; return 0; }
-#endif
 static void queue_hook(int kind, uintptr_t address, uint64_t size) {
     GpuRange hook = kind==HOOK_MAP ? hook_map : kind==HOOK_UNMAP ? hook_unmap : hook_invalidate;
     if (!hook) return;
@@ -960,15 +716,6 @@ static uintptr_t low_next=LOW_MIN;
 void *runtime_low_map(size_t size, int prot) {
     size=align_up(size,PAGE);
     write_lock();
-#ifdef _WIN32
-    void *p=NULL;
-    while (!p && low_next+size<=USER_MIN) {
-        p=VirtualAlloc((void *)low_next,size,MEM_RESERVE|MEM_COMMIT,win_prot(prot));
-        low_next+=size+UINT64_C(65536); /* unmapped gap catches overruns; allocation granularity */
-    }
-    write_unlock();
-    return p;
-#else
     void *p=MAP_FAILED;
     while (low_next+size<=USER_MIN) {
         p=mmap((void *)low_next,size,prot,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0);
@@ -977,7 +724,6 @@ void *runtime_low_map(size_t size, int prot) {
     }
     write_unlock();
     return p==MAP_FAILED ? NULL : p;
-#endif
 }
 /* ---- GPU library interface (gpu/shim/gow3gpu.cpp) ---- */
 /* Optimizations switched off at run time (diagnostics): the number in the file named by
@@ -1010,11 +756,7 @@ static void *toggle_watcher(void *path) {
             printf("Runtime: disabled optimizations mask=%llu\n",value);
             last=value;
         }
-#ifdef _WIN32
-        compat_sleep_ns(250000000);
-#else
         struct timespec t={0,250000000}; nanosleep(&t,NULL);
-#endif
     }
     return NULL;
 }

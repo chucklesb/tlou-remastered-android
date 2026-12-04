@@ -5,9 +5,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <SDL3/SDL.h>
-#ifdef _WIN32
-#include <windows.h>
-#endif
 #include "common/assert.h"
 #include "common/logging/log.h"
 #include "sdl_window.h"
@@ -29,15 +26,7 @@ bool Background() {
     return background;
 }
 void SendToBack(SDL_Window* window) {
-#ifdef _WIN32
-    if (void* hwnd = SDL_GetPointerProperty(SDL_GetWindowProperties(window),
-                                            SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr)) {
-        SetWindowPos(static_cast<HWND>(hwnd), HWND_BOTTOM, 0, 0, 0, 0,
-                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-    }
-#else
     (void)window;
-#endif
 }
 } // namespace
 
@@ -86,12 +75,6 @@ WindowSDL::WindowSDL(s32 width_, s32 height_, const char* title) : width{width_}
 
     const char* driver = SDL_GetCurrentVideoDriver();
     const SDL_PropertiesID wp = SDL_GetWindowProperties(window);
-#ifdef _WIN32
-    if (driver && !std::strcmp(driver, "windows")) {
-        window_info.type = WindowSystemType::Windows;
-        window_info.render_surface = SDL_GetPointerProperty(wp, SDL_PROP_WINDOW_WIN32_HWND_POINTER, nullptr);
-    } else
-#endif
     if (driver && !std::strcmp(driver, "x11")) {
         window_info.type = WindowSystemType::X11;
         window_info.display_connection = SDL_GetPointerProperty(wp, SDL_PROP_WINDOW_X11_DISPLAY_POINTER, nullptr);

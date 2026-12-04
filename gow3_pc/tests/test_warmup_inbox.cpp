@@ -11,9 +11,6 @@
 using namespace Vulkan;
 
 int main() {
-#ifdef _WIN32
-    _set_error_mode(_OUT_TO_STDERR);
-#endif
     assert(UseOnDemandPipelines(true, true, false));
     assert(!UseOnDemandPipelines(false, true, false));
     assert(!UseOnDemandPipelines(true, false, false));

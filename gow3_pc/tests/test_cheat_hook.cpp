@@ -4,7 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <initializer_list>
-#include <windows.h>
+#include <sys/mman.h>
 #include "../src/cheat_hook.h"
 
 static int read_difficulty(void* entry, unsigned completed) {
@@ -35,8 +35,9 @@ int main() {
         0x83,0xe1,1,0xff,0xc9,0x89,0xc8,0xc3
     };
     assert(gow3_cheat_signature_match(unlock, tail, sizeof(tail)));
-    auto* memory = static_cast<unsigned char*>(VirtualAlloc(nullptr,4096,MEM_COMMIT|MEM_RESERVE,PAGE_EXECUTE_READWRITE));
-    assert(memory);
+    void* page = mmap(nullptr,4096,PROT_READ|PROT_WRITE|PROT_EXEC,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+    assert(page != MAP_FAILED);
+    auto* memory = static_cast<unsigned char*>(page);
     std::memcpy(memory+512,tail,sizeof(tail));
     unsigned char enabled=0;
     gow3_cheat_build_stub(memory,unlock,reinterpret_cast<uintptr_t>(&enabled),reinterpret_cast<uintptr_t>(memory+512+unlock->length));
@@ -71,6 +72,6 @@ int main() {
         assert(jump_blocked(memory,actor)==int((flags&4)!=0));
         unsigned after;std::memcpy(&after,actor+0x4ac,4);assert(after==flags);
     }
-    VirtualFree(memory,0,MEM_RELEASE);
+    munmap(memory,4096);
     std::puts("PASS: live cheat hooks");
 }

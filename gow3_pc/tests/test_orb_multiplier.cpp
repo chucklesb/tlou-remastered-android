@@ -9,11 +9,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include "gow3_settings.h"
-#ifdef _WIN32
-#include <windows.h>
-#else
 #include <sys/mman.h>
-#endif
 
 extern "C" float __attribute__((sysv_abi)) gow3_orbs_gain(void*, float);
 extern "C" void gow3_orbs_status(int);
@@ -50,21 +46,11 @@ int main(int argc, char** argv) {
         image[calls[1] + 1] ^= 1;
         assert(gow3_orb_find(image.data(), image.size(), calls) == UINT64_MAX);
     }
-#ifdef _WIN32
-    auto* stub = static_cast<unsigned char*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
-#else
     auto* stub = static_cast<unsigned char*>(mmap(nullptr, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
     assert(stub != MAP_FAILED);
-#endif
     assert(stub);
     gow3_orb_build_stub(stub, reinterpret_cast<uintptr_t>(gow3_orbs_gain), reinterpret_cast<uintptr_t>(Setter));
-#ifdef _WIN32
-    DWORD previous;
-    assert(VirtualProtect(stub, 4096, PAGE_EXECUTE_READ, &previous));
-    FlushInstructionCache(GetCurrentProcess(), stub, 26);
-#else
     assert(!mprotect(stub, 4096, PROT_READ | PROT_EXEC));
-#endif
     using Hook = void (__attribute__((sysv_abi)) *)(void*, float);
     auto hook = reinterpret_cast<Hook>(stub);
     std::array<unsigned char, 0x200> player{};
@@ -94,11 +80,7 @@ int main(int argc, char** argv) {
     assert(!settings.red_orbs_supported);
     auto config = std::filesystem::temp_directory_path() / "gow3-orb-multiplier-test.ini";
     assert(!std::filesystem::exists(config));
-#ifdef _WIN32
-    _putenv_s("GOW3_CONFIG", config.string().c_str());
-#else
     setenv("GOW3_CONFIG", config.string().c_str(), 1);
-#endif
     settings.red_orb_multiplier = 0.125f;
     settings.cheats[0] = true;
     settings.cheats[2] = true;
@@ -110,10 +92,6 @@ int main(int argc, char** argv) {
     assert(settings.red_orb_multiplier == 0.125f);
     assert(settings.cheats[0] && settings.cheats[2] && !settings.cheats[1] && !settings.cheats[4]);
     assert(std::filesystem::remove(config));
-#ifdef _WIN32
-    VirtualFree(stub, 0, MEM_RELEASE);
-#else
     munmap(stub, 4096);
-#endif
     std::puts("orb-multiplier-test: OK (gains, spending, fractions, signatures, executable hook)");
 }

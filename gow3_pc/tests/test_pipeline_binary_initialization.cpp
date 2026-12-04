@@ -18,12 +18,8 @@ VkResult key_result = VK_SUCCESS;
 uint32_t key_size = 2;
 
 void SetCache(const char* value) {
-#ifdef _WIN32
-    _putenv_s("GOW3_PIPELINE_BINARIES", value);
-#else
     if (*value) setenv("GOW3_PIPELINE_BINARIES", value, 1);
     else unsetenv("GOW3_PIPELINE_BINARIES");
-#endif
 }
 
 VKAPI_ATTR VkResult VKAPI_CALL GetKey(VkDevice, const VkPipelineCreateInfoKHR* info,

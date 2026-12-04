@@ -2,54 +2,6 @@
 set -euo pipefail
 cd -- "$(dirname -- "$0")"
 mkdir -p out
-# Windows: MSYS2 CLANG64 (packages in packaging/windows/README.md). The GPU library is static
-# there and CMake links gow3-probe.exe as well; PGO and LTO with pgo/tlou.profdata.
-case $(uname -s) in
-MINGW*|MSYS*)
-    # shellcheck source=msys2-env.sh
-    source ./msys2-env.sh
-    for tool in clang cmake ninja pkg-config; do
-        command -v "$tool" >/dev/null || { echo "Need $tool from MSYS2 CLANG64 (packaging/windows/README.md)." >&2; exit 1; }
-    done
-    if [[ ! -f gpu/third_party/fsr-vulkan/CMakeLists.txt || ! -f gpu/third_party/imgui/imgui.h ||
-          ! -f gpu/third_party/xbyak/xbyak/xbyak.h ]]; then
-        git submodule update --init --recursive
-    fi
-    for patch in gpu/patches/fsr-vulkan/*.patch; do
-        if ! git -C gpu/third_party/fsr-vulkan apply --reverse --check "$PWD/$patch" 2>/dev/null; then
-            git -C gpu/third_party/fsr-vulkan apply "$PWD/$patch"
-        fi
-    done
-    # pgo/tlou.profdata (trained in the heavy area, git-ignored): 39.6 -> 43.5 FPS there. GOW3_PGO=off
-    # for quick development builds (no link-time optimization). Without the file the build is plain.
-    # A new profile needs a clean build (ninja -t clean), or the link fails on ProfileSummary.
-    pgo=${GOW3_PGO:-}
-    if [[ -z $pgo ]]; then
-        if [[ -f pgo/tlou.profdata ]]; then pgo=use; else pgo=off; fi
-    fi
-    if [[ $pgo == use ]]; then lto=${GOW3_LTO:-ON}; else lto=${GOW3_LTO:-OFF}; fi
-    cmake -S gpu -B out/gpu -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DGOW3_PGO="$pgo" \
-        -DGOW3_PGO_DIR="$(cygpath -m "$PWD/pgo")" -DGOW3_LTO="$lto" \
-        -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ >/dev/null
-    echo "GPU library and loader: PGO $pgo, LTO $lto"
-    if ! ninja -C out/gpu gow3-probe gow3-gpu-capabilities > out/gpu-build.log 2>&1; then
-        grep -v '^\[' out/gpu-build.log | tail -40 >&2
-        echo 'Build failed (full log: out/gpu-build.log)' >&2; exit 1
-    fi
-    cp out/gpu/gow3-probe.exe out/gpu/gow3-gpu-capabilities.exe out/
-    echo "Built $PWD/out/gow3-probe.exe"
-    # The launcher's icon is the player's own picture (launcher/assets, not in the repository).
-    launcher_icon=()
-    if [[ -f ../launcher/assets/icon.ico ]]; then
-        windres -I ../launcher ../launcher/tlou-launcher.rc -O coff -o out/tlou-launcher-icon.o
-        launcher_icon=(out/tlou-launcher-icon.o)
-    fi
-    clang -O2 -Wall -Wextra -Werror -static -municode -mwindows ../launcher/tlou-launcher.c \
-        "${launcher_icon[@]}" -o "../launcher/TLOU Launcher.exe"
-    echo "Built $(dirname "$PWD")/launcher/TLOU Launcher.exe"
-    exit 0
-    ;;
-esac
 if [[ -z ${CC:-} ]]; then
     CC=$(command -v cc || command -v gcc || true)
     if [[ -z $CC ]]; then
@@ -105,7 +57,7 @@ if [[ ! -f out/libatrac9.a || -n $(find third_party/LibAtrac9/C/src -newer out/l
     for source in "${atrac9[@]}"; do "$CC" -std=c99 -O2 -g -w -c "$source" -o "out/atrac9/$(basename "${source%.c}").o"; done
     ar rcs out/libatrac9.a out/atrac9/*.o
 fi
-"$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -no-pie "${includes[@]}" -I. -Isrc src/probe.c "${runtime[@]}" src/cpu_check.c src/red_zone.c src/vulkan_smoke.c out/libatrac9.a -lm "${gpu[@]}" "${libraries[@]}" -o out/gow3-probe
+"$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -no-pie "${includes[@]}" -I. -Isrc src/probe.c "${runtime[@]}" src/cpu_check.c src/vulkan_smoke.c out/libatrac9.a -lm "${gpu[@]}" "${libraries[@]}" -o out/gow3-probe
 echo "Built $PWD/out/gow3-probe"
 # GPU check for run.sh (live_resolution=auto): links only the Vulkan loader.
 "$CC" -std=c11 -O2 -Wall -Wextra -Werror tools/gpu_capabilities.c "${libraries[@]}" -o out/gow3-gpu-capabilities
@@ -114,8 +66,6 @@ if [[ ${1:-} == --test ]]; then
     out/pad-test
     "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -I. -Isrc tests/test_runtime.c "${runtime[@]}" out/libatrac9.a -lm "${gpu[@]}" "${libraries[@]}" -o out/runtime-test
     out/runtime-test
-    "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -Isrc tests/test_rwlock_rp.c -o out/rwlock-rp-test
-    out/rwlock-rp-test
     "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -Isrc tests/test_file_mods.c -o out/file-mods-test
     out/file-mods-test
     "$CC" -std=c11 -O2 -g -Wall -Wextra -Werror -pthread -I. -Isrc tests/test_sema.c "${runtime[@]}" out/libatrac9.a -lm "${gpu[@]}" "${libraries[@]}" -o out/sema-test

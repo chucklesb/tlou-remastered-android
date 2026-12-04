@@ -4,11 +4,7 @@
 #include <atomic>
 #include <cstdio>
 #include <vector>
-#ifdef _WIN32
-#include <windows.h>
-#else
 #include <sys/mman.h>
-#endif
 
 int main(int argc, char** argv) {
     unsigned char code[256]{};
@@ -34,12 +30,8 @@ int main(int argc, char** argv) {
             assert(hook.offset + hook.length <= image.size());
             assert(gow3_cheat_signature_match(&hook, image.data() + hook.offset, image.size() - hook.offset));
         }
-#ifdef _WIN32
-        auto* executable = static_cast<unsigned char*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
-#else
         auto* executable = static_cast<unsigned char*>(mmap(nullptr, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
         assert(executable != MAP_FAILED);
-#endif
         assert(executable);
         // Emulate each game's register convention, including its flags and a live RAX value.
         const unsigned char entry[] = {0x53,0x41,0x55,0x48,0x89,0xfb,0x49,0x89,0xfd,
@@ -54,13 +46,7 @@ int main(int argc, char** argv) {
         const unsigned char exit[] = {0x0f,0x92,0x87,0,3,0,0,
             0x48,0x89,0x87,8,3,0,0,0x41,0x5d,0x5b,0xc3};
         memcpy(executable + 256, exit, sizeof(exit));
-#ifdef _WIN32
-        DWORD previous;
-        assert(VirtualProtect(executable, 4096, PAGE_EXECUTE_READ, &previous));
-        FlushInstructionCache(GetCurrentProcess(), executable, 4096);
-#else
         assert(!mprotect(executable, 4096, PROT_READ | PROT_EXEC));
-#endif
         using Execute = void (__attribute__((sysv_abi)) *)(void*, float);
         const auto execute = reinterpret_cast<Execute>(executable);
         std::array<unsigned char, 0x400> player{};
@@ -95,11 +81,7 @@ int main(int argc, char** argv) {
         execute(player.data(), 3);
         memcpy(&result, player.data() + offset, 4);
         assert(result == 3);
-#ifdef _WIN32
-        VirtualFree(executable, 0, MEM_RELEASE);
-#else
         munmap(executable, 4096);
-#endif
     }
     std::puts("cheat-hooks-test: OK (6 hooks, live toggles, registers, flags, signatures, non-player health)");
 }

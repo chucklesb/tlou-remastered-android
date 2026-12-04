@@ -1,7 +1,7 @@
 # Runtime
 
-The runtime that runs The Last of Us Remastered on Windows (see the [main README](../README.md)).
-It started from the gow3_pc project, whose names it keeps internally (`gow3-probe.exe`, `GOW3_*`
+The runtime that runs The Last of Us Remastered (see the [main README](../README.md)).
+It started from the gow3_pc project, whose names it keeps internally (`gow3-probe`, `GOW3_*`
 settings, `gow3_*` files).
 
 | Path | Contents |
@@ -11,8 +11,9 @@ settings, `gow3_*` files).
 | `scripts/` | Preparation of a game executable (`prepare.py`, `link_modules.py`, `content_profile.py`) and the update view (`game_update.py`). |
 | `tests/` | Unit tests of runtime and GPU parts (CMake targets, built on demand). |
 
-Build: `./build.sh` from an MSYS2 CLANG64 shell (packages: [packaging/windows/README.md](packaging/windows/README.md)).
-The result is `out/gow3-probe.exe`; `tools/probe_tlou.py` starts it with a prepared game.
+The Android build is in `android/bionic/`. `./build.sh` builds the runtime for a Linux desktop
+host (`out/gow3-probe`, with the dependencies from `shell.nix`), which is used for development and
+the unit tests.
 
 Useful settings (environment, for diagnostics; `tools/probe_tlou.py` sets the usual ones):
 

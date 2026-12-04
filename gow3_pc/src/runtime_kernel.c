@@ -13,14 +13,8 @@
 #include <time.h>
 #include <unistd.h>
 #include <sys/time.h>
-#ifdef _WIN32
-#include <windows.h>
-#include <x86intrin.h>
-#endif
-#ifndef _WIN32
 #include <sys/random.h>
 #include <sys/resource.h>
-#endif
 #define ERR(n) ((int32_t)(UINT32_C(0x80020000)|(n)))
 #define PAGE 16384
 
@@ -50,36 +44,8 @@ static struct timespec process_start;
 #ifdef GUEST_CPU_NATIVE
 static uint64_t native_tsc_hz;
 #endif
-#ifdef _WIN32
-static uint64_t native_process_start;
-#endif
 __attribute__((constructor)) static void remember_start(void) {
     clock_gettime(CLOCK_MONOTONIC,&process_start);
-#ifdef _WIN32
-    const char *native=getenv("GOW3_NATIVE_TSC");
-    if (native && native[0]=='1') {
-        LARGE_INTEGER frequency, begin, end;
-        QueryPerformanceFrequency(&frequency);
-        QueryPerformanceCounter(&begin);
-        const uint64_t start=__rdtsc();
-        Sleep(100);
-        const uint64_t stop=__rdtsc();
-        QueryPerformanceCounter(&end);
-        native_tsc_hz=(uint64_t)((long double)(stop-start)*frequency.QuadPart/(end.QuadPart-begin.QuadPart));
-        native_process_start=__rdtsc();
-        clock_gettime(CLOCK_MONOTONIC,&process_start);
-        printf("Runtime: native TSC frequency %llu Hz (inline guest RDTSC)\n",(unsigned long long)native_tsc_hz);
-        /* gow3 diagnostics (GOW3_TIME_SCALE=<factor> > 1): the TSC frequency reported to the game
-         * is scaled, so its TSC clock runs that much slower. A slow diagnostic run (validation
-         * layers, captures) then looks like 60 FPS to the game: a cloth flicker showed only above
-         * 30 FPS (16 Oct). Other clocks stay real time. */
-        const char *scale=getenv("GOW3_TIME_SCALE");
-        if (scale && atof(scale)>1.0) {
-            native_tsc_hz=(uint64_t)((long double)native_tsc_hz*atof(scale));
-            printf("Runtime: guest TSC clock slowed %.2fx (GOW3_TIME_SCALE, diagnostics)\n",atof(scale));
-        }
-    }
-#endif
 }
 /* gow3 diagnostics (GOW3_TIME_SCALE=<factor> > 1): every guest clock (TSC frequency, process
  * time, clock_gettime, gettimeofday) runs that much slower than real time, counted from the
@@ -155,9 +121,6 @@ static ABI uint64_t process_time(void) {
     return (uint64_t)(t.tv_sec-process_start.tv_sec)*1000000+(uint64_t)((t.tv_nsec-process_start.tv_nsec)/1000);
 }
 static ABI uint64_t process_time_counter(void) {
-#ifdef _WIN32
-    if (native_tsc_hz) return __rdtsc()-native_process_start;
-#endif
     struct timespec t; clock_gettime(CLOCK_MONOTONIC,&t);
     scale_timespec(&t,&process_start);
     const uint64_t ns=(uint64_t)(t.tv_sec-process_start.tv_sec)*1000000000+(uint64_t)(t.tv_nsec-process_start.tv_nsec);
@@ -181,9 +144,6 @@ static ABI uint64_t read_tsc(void) {
     /* Match inline FEX RDTSC: same scaled hardware counter, epoch and Hz. */
     return guest_cpu_tsc();
 #endif
-#ifdef _WIN32
-    if (native_tsc_hz) return __rdtsc();
-#endif
     return process_time_counter();
 }
 static ABI uint64_t tsc_frequency(void) { return process_time_frequency(); }
@@ -193,12 +153,8 @@ uint64_t runtime_process_time_counter(void) { return process_time_counter(); }
 uint64_t runtime_tsc_frequency(void) { return tsc_frequency(); }
 uint64_t runtime_read_tsc(void) { return read_tsc(); }
 static int sleep_ns(uint64_t ns) {
-#ifdef _WIN32
-    compat_sleep_ns(ns);
-#else
     struct timespec t={.tv_sec=(time_t)(ns/1000000000),.tv_nsec=(long)(ns%1000000000)};
     while (nanosleep(&t,&t)) if (errno!=EINTR) return errno;
-#endif
     return 0;
 }
 static ABI int32_t kernel_usleep(uint32_t usec) { sleep_ns((uint64_t)usec*1000); return 0; }
@@ -217,12 +173,8 @@ typedef struct { int32_t minuteswest, dsttime; } GuestTimezone;
 static ABI int32_t kernel_gettimezone(GuestTimezone *tz) {
     if (!tz) return ERR(22);
     time_t now=time(NULL);
-#ifdef _WIN32
-    tz->minuteswest=(int32_t)(-compat_utc_offset(now)/60); tz->dsttime=0;
-#else
     struct tm local; localtime_r(&now,&local);
     tz->minuteswest=(int32_t)(-local.tm_gmtoff/60); tz->dsttime=0;
-#endif
     return 0;
 }
 static ABI int32_t posix_gettimeofday(GuestTimeval *tv,GuestTimezone *tz) {
@@ -243,11 +195,7 @@ static ABI int32_t kernel_gettimeofday(GuestTimeval *tv) {
 }
 static ABI int64_t posix_time(int64_t *out) { int64_t t=(int64_t)time(NULL); if (out) *out=t; return t; }
 static int32_t utc_offset_seconds(time_t at) {
-#ifdef _WIN32
-    return (int32_t)compat_utc_offset(at);
-#else
     struct tm local; localtime_r(&at,&local); return (int32_t)local.tm_gmtoff;
-#endif
 }
 /* OrbisTimesec: the UTC time, the local offset east of UTC and the summer time part (seconds);
  * the host offset already includes summer time. */
@@ -396,17 +344,10 @@ typedef struct { GuestTimeval utime, stime; int64_t rest[14]; } GuestRusage;
 static ABI int32_t guest_getrusage(int who,GuestRusage *out) {
     if (!out || (who!=0 && who!=1)) return fail_posix(EINVAL);
     memset(out,0,sizeof(*out));
-#ifdef _WIN32
-    int64_t user=0,kernel=0;
-    compat_cpu_times(who,&user,&kernel);
-    out->utime=(GuestTimeval){user/1000000,user%1000000};
-    out->stime=(GuestTimeval){kernel/1000000,kernel%1000000};
-#else
     struct rusage r;
     getrusage(who==0 ? RUSAGE_SELF : RUSAGE_THREAD,&r);
     out->utime=(GuestTimeval){r.ru_utime.tv_sec,r.ru_utime.tv_usec};
     out->stime=(GuestTimeval){r.ru_stime.tv_sec,r.ru_stime.tv_usec};
-#endif
     return 0;
 }
 static ABI int32_t guest_sysctl(const int32_t *name,uint32_t namelen,void *old,uint64_t *oldlen,const void *new_value,uint64_t newlen) {
@@ -414,11 +355,7 @@ static ABI int32_t guest_sysctl(const int32_t *name,uint32_t namelen,void *old,u
     if (!name || namelen<2 || new_value) return fail_posix(EINVAL);
     if (name[0]==1 && name[1]==37) { /* kern.arandom */
         if (!old || !oldlen) return fail_posix(EINVAL);
-#ifdef _WIN32
-        if (compat_random(old,(size_t)*oldlen)) return fail_posix(EIO);
-#else
         if (getrandom(old,(size_t)*oldlen,0)<0) return fail_posix(errno);
-#endif
         return 0;
     }
     if (name[0]==6 && (name[1]==7 || name[1]==3)) { /* hw.pagesize / hw.ncpu */

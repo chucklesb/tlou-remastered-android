@@ -7,12 +7,10 @@
 #include <stdlib.h>
 #include <time.h>
 #include <x86intrin.h>
-#ifndef _WIN32
 #include <unistd.h>
 #include <ucontext.h>
 #include <sys/syscall.h>
 #include <asm/prctl.h>
-#endif
 
 void guest_cpu_init(void *(*map)(size_t size, int prot)) { (void)map; }
 void guest_cpu_code(uintptr_t base, size_t size) { (void)base; (void)size; }
@@ -31,7 +29,6 @@ uintptr_t guest_cpu_return_address(uintptr_t native) { return native; }
 uintptr_t guest_cpu_stack_pointer(void) { return (uintptr_t)__builtin_frame_address(0); }
 int guest_cpu_hook(uintptr_t address, size_t size, GuestHook hook) { (void)address; (void)size; (void)hook; return 0; }
 uint64_t guest_cpu_tsc(void) { return __rdtsc(); }
-#ifndef _WIN32
 void guest_cpu_set_gs(void *base) {
     if (syscall(SYS_arch_prctl,ARCH_SET_GS,(unsigned long)base)) { perror("STOP: arch_prctl(ARCH_SET_GS)"); exit(21); }
 }
@@ -57,7 +54,6 @@ uint64_t guest_cpu_tsc_frequency(void) {
     }
     return hz;
 }
-#endif
 #else
 typedef int runtime_cpu_unused; /* guest_cpu.h is implemented by libgow3cpu.so (cpu/) */
 #endif

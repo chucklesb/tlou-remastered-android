@@ -7,9 +7,7 @@
 #include "gow3_settings.h"
 #include "gow3_trophies.h"
 #include "gow3_copy.h"
-#ifndef _WIN32
 #include <sys/resource.h>
-#endif
 #include "gow3_toggles.h"
 #include <algorithm>
 #include <atomic>
@@ -280,7 +278,7 @@ bool MemoryManager::TryWriteBacking(void* address, const void* data, u64 size) {
 // Fiber stacks (gow3_fiber.cpp) stay writable. GPU write tracking protects any guest
 // memory a buffer binding covers, and the DMA pointer windows (Rasterizer::SyncDmaMemory) can
 // cover the job system's fiber stacks; a write-protected stack in use kills the process, since
-// Windows cannot push the exception frame onto it (the job system's ChooseJob). Their CPU writes
+// the fault cannot be delivered on it (the job system's ChooseJob). Their CPU writes
 // are not tracked: the GPU never reads them.
 namespace {
 std::mutex g_keep_writable_mutex;
@@ -343,7 +341,7 @@ void AddressSpace::Protect(VAddr virtual_addr, u64 size, MemoryPermission perms)
         return;
     }
     // Protect around the fiber stacks in the range; they keep read and write access (a stack
-    // page without them kills the process: Windows can't deliver the exception).
+    // page without them kills the process: the fault cannot be delivered on it).
     VAddr cursor = virtual_addr;
     const VAddr end = virtual_addr + size;
     std::scoped_lock lock{g_keep_writable_mutex};
@@ -508,11 +506,7 @@ extern "C" int gow3gpu_init(const Gow3GpuConfig* config) {
     StartProfileWriter();
 #endif
     g_sdk_version = config->sdk_version;
-#ifdef _WIN32
-    if (config->user_dir && !std::getenv("GOW3_GPU_USER_DIR")) _putenv_s("GOW3_GPU_USER_DIR", config->user_dir);
-#else
     if (config->user_dir) setenv("GOW3_GPU_USER_DIR", config->user_dir, 0);
-#endif
     Core::Emulator::FillElfInfo(*config);
     // gow3: the port's author in the title bar.
     const std::string title = std::string(config->title ? config->title : "The Last of Us Remastered") +

@@ -2,9 +2,6 @@
 #include <assert.h>
 #include <unistd.h>
 #include "../src/runtime_pad.c"
-#ifdef _WIN32
-#define setenv(name, value, overwrite) _putenv_s(name, value)
-#endif
 
 static int capture;
 int gow3gpu_overlay_captures_input(void) { return capture; }

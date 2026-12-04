@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // gow3: numbers for the performance overlay (gow3_overlay.cpp). A thread started once samples
-// CPU, RAM, GPU use (Windows counters) and VRAM (VK_EXT_memory_budget) once a second while the
+// VRAM (VK_EXT_memory_budget) once a second while the
 // overlay shows one of them (20 Oct 2026; GOW3_PERF_SAMPLER_PAUSE=0: twice a second, always);
-// a value that cannot be measured stays negative and shows as "n/a".
+// CPU, RAM and GPU use are not measured: a value that cannot be measured stays negative and
+// shows as "n/a".
 
 #pragma once
 

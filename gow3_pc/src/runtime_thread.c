@@ -1,10 +1,7 @@
 /* Guest threads on host pthreads. Each guest thread owns a FreeBSD-style TCB
  * (variant II: static TLS below the TCB). The loader rewrites the eboot's
  * `mov rax, fs:[0]` into `mov rax, gs:[0]`, so GS base = guest TCB while glibc
- * keeps FS. Priorities/affinity are recorded, not enforced by a PS4 scheduler.
- * Windows: GS is the TEB and cannot be moved. The guest TCB lives in a TLS slot of the TEB
- * instead, and the loader rewrites the load to `mov rax, gs:[0x1480+8*slot]` (TlsSlots),
- * the same 9-byte instruction with another displacement. */
+ * keeps FS. Priorities/affinity are recorded, not enforced by a PS4 scheduler. */
 #define _GNU_SOURCE
 #include "runtime.h"
 #include "guest_cpu.h"
@@ -19,12 +16,8 @@
 #include <setjmp.h>
 #include <errno.h>
 #include <unistd.h>
-#ifdef _WIN32
-#include <windows.h>
-#else
 #include <sys/syscall.h>
 #include <sys/mman.h>
-#endif
 #define ERR(n) ((int32_t)(UINT32_C(0x80020000)|(n)))
 #define ATTR_MAGIC UINT32_C(0x41545452)
 #define STACK_MARGIN (256*1024)
@@ -52,11 +45,7 @@ typedef struct GuestThread {
     ThreadAttr attr;
     char name[32];
     int detached, finished, joined, host_owned;
-#ifdef _WIN32
-    gow3_jmp_buf exit_jump; /* no SEH unwinding through guest frames */
-#else
     jmp_buf exit_jump;
-#endif
     struct GuestThread *next;
 } GuestThread;
 
@@ -87,28 +76,11 @@ void runtime_set_main_tls(const void *data,uint64_t filesz,uint64_t memsz,uint64
     tls_template=data; tls_filesz=filesz; tls_memsz=memsz; tls_align=align ? align : 16;
 }
 static uint64_t tls_offset(void) { return (tls_memsz+tls_align-1)&~(tls_align-1); }
-#ifdef _WIN32
-/* TEB TlsSlots[64] start at gs:0x1480; slots 64+ live elsewhere and cannot be used. */
-static DWORD tls_slot=TLS_OUT_OF_INDEXES;
-uint32_t runtime_thread_tcb_offset(void) {
-    if (tls_slot==TLS_OUT_OF_INDEXES) {
-        tls_slot=TlsAlloc();
-        if (tls_slot>=64) { fprintf(stderr,"STOP: no TEB TLS slot below 64 (got %lu)\n",tls_slot); exit(21); }
-    }
-    return 0x1480+8*(uint32_t)tls_slot;
-}
-static void set_gs(void *base) {
-    runtime_thread_tcb_offset();
-    if (!TlsSetValue(tls_slot,base)) { fprintf(stderr,"STOP: TlsSetValue failed (%lu)\n",GetLastError()); exit(21); }
-}
-#define tls_block_alloc(size) _aligned_malloc(size,64)
-#else
 static void set_gs(void *base) { guest_cpu_set_gs(base); }
 #ifdef __ANDROID__
 #define tls_block_alloc(size) runtime_low_map(size,PROT_READ|PROT_WRITE)
 #else
 #define tls_block_alloc(size) aligned_alloc(64,size)
-#endif
 #endif
 /* Build TCB/static TLS for the calling host thread and point GS at it. */
 static void attach(GuestThread *t) {
@@ -158,30 +130,9 @@ void runtime_thread_attach_host(const char *name) {
     GuestThread *t=runtime_thread_current();
     snprintf(t->name,sizeof(t->name),"%s",name ? name : "host");
 }
-#ifdef _WIN32
-/* gow3 diagnostics: GOW3_PROFILE_GUEST=<prefixes> (with GOW3_PROFILE=<s>) samples the guest
- * threads whose name starts with one of the comma-separated prefixes; "*" samples them all,
- * "main" the guest main thread (20 Oct 2026: which game thread holds up a frame on a laptop). */
-static int profile_guest_wanted(const char *name) {
-    const char *e=getenv("GOW3_PROFILE_GUEST");
-    if (!e || !*e) return 0;
-    while (*e) {
-        const char *end=strchr(e,',');
-        size_t n=end ? (size_t)(end-e) : strlen(e);
-        if ((n==1 && e[0]=='*') || (n && strncmp(name,e,n)==0)) return 1;
-        if (!end) break;
-        e=end+1;
-    }
-    return 0;
-}
-#endif
 void runtime_thread_attach_main(void) {
     GuestThread *t=runtime_thread_current();
     snprintf(t->name,sizeof(t->name),"main");
-#ifdef _WIN32
-    extern void gow3_profile_current(const char *name);
-    if (profile_guest_wanted(t->name)) gow3_profile_current(t->name);
-#endif
 }
 static GuestThread *find_thread(void *handle) {
     GuestThread *found=NULL;
@@ -292,62 +243,9 @@ static void set_host_name(const char *name) {
     char host[16]={0};
     memcpy(host,name,strnlen(name,sizeof(host)-1));
     pthread_setname_np(pthread_self(),host);
-#ifdef _WIN32
-    /* gow3: the Windows thread description too (Task Manager, profilers, debuggers). */
-    wchar_t wide[64]={0};
-    MultiByteToWideChar(CP_UTF8,0,name,-1,wide,63);
-    SetThreadDescription(GetCurrentThread(),wide);
-#endif
 }
-#ifdef _WIN32
-#define exit_setjmp(t) gow3_setjmp((t)->exit_jump)
-#define exit_longjmp(t) gow3_longjmp((t)->exit_jump,1)
-#else
 #define exit_setjmp(t) setjmp((t)->exit_jump)
 #define exit_longjmp(t) longjmp((t)->exit_jump,1)
-#endif
-/* gow3 diagnostics (16 Oct, a cloth flicker above 30 FPS): GOW3_GUEST_AFFINITY=1
- * pins guest threads to the PS4 cores they ask for (guest core i -> host logical CPU
- * i*GOW3_GUEST_CORE_STRIDE, default 2: one thread per physical core with SMT);
- * GOW3_GUEST_PRIORITY=1 maps PS4 priorities (256 high .. 767 low) to Windows ones. Both log the
- * requests. Off by default: priorities/affinity are only recorded. */
-#ifdef _WIN32
-static int guest_affinity_enabled(void) {
-    static int value=-1;
-    if (value<0) { const char *e=getenv("GOW3_GUEST_AFFINITY"); value=e && e[0]=='1'; }
-    return value;
-}
-static int guest_priority_enabled(void) {
-    static int value=-1;
-    if (value<0) { const char *e=getenv("GOW3_GUEST_PRIORITY"); value=e && e[0]=='1'; }
-    return value;
-}
-static DWORD_PTR host_mask(uint64_t guest) {
-    static int stride=-1;
-    if (stride<0) { const char *e=getenv("GOW3_GUEST_CORE_STRIDE"); stride=e && atoi(e)>0 ? atoi(e) : 2; }
-    DWORD_PTR mask=0;
-    for (int i=0;i<8;++i) if (guest & (1ull<<i)) mask|=(DWORD_PTR)1<<(i*stride);
-    return mask;
-}
-static int host_priority(int prio) {
-    if (prio<=300) return THREAD_PRIORITY_HIGHEST;
-    if (prio<=500) return THREAD_PRIORITY_ABOVE_NORMAL;
-    if (prio<=700) return THREAD_PRIORITY_NORMAL;
-    return THREAD_PRIORITY_BELOW_NORMAL;
-}
-static void apply_guest_scheduling(GuestThread *t,HANDLE h,const char *why) {
-    static volatile LONG logged;
-    if (guest_affinity_enabled() && t->attr.affinity && (t->attr.affinity&0x7f)!=0x7f) {
-        SetThreadAffinityMask(h,host_mask(t->attr.affinity));
-    }
-    if (guest_priority_enabled()) SetThreadPriority(h,host_priority(t->attr.prio));
-    if ((guest_affinity_enabled() || guest_priority_enabled()) && InterlockedIncrement(&logged)<=200) {
-        printf("Runtime: guest thread '%s' %s: affinity %#llx, prio %d\n",t->name,why,
-               (unsigned long long)t->attr.affinity,t->attr.prio);
-        fflush(stdout);
-    }
-}
-#endif
 static void *host_start(void *p) {
     GuestThread *t=p;
 #ifdef __ANDROID__
@@ -355,20 +253,6 @@ static void *host_start(void *p) {
 #endif
     attach(t);
     set_host_name(t->name);
-#ifdef _WIN32
-    apply_guest_scheduling(t,GetCurrentThread(),"started");
-    { /* gow3 diagnostics: GOW3_THREAD_IDS=1 logs the host thread ID (Windows' per-thread counters) */
-        const char *e=getenv("GOW3_THREAD_IDS");
-        if (e && e[0]=='1') {
-            printf("Thread: guest '%s' is host thread %lu\n",t->name,(unsigned long)GetCurrentThreadId());
-            fflush(stdout);
-        }
-    }
-    { /* gow3 diagnostics: GOW3_PROFILE_GUEST=<prefixes> (see profile_guest_wanted) */
-        extern void gow3_profile_current(const char *name);
-        if (profile_guest_wanted(t->name)) gow3_profile_current(t->name);
-    }
-#endif
     if (t->guest_stack) guest_cpu_thread_stack(t->guest_stack+t->guest_stack_size,t->guest_stack_size);
     const uint64_t argument=(uint64_t)(uintptr_t)t->argument;
     if (!exit_setjmp(t)) t->result=(void *)(uintptr_t)guest_cpu_call((uintptr_t)t->entry,1,&argument);
@@ -414,11 +298,7 @@ static int32_t create(GuestThread **out,ThreadAttr **attr_slot,GuestEntry entry,
     uint64_t stack=t->attr.stack<MIN_STACK ? MIN_STACK : t->attr.stack;
     /* Stacks below 1 TiB as on PS4; guest code may pack stack addresses. */
     size_t stack_bytes=(size_t)stack+STACK_MARGIN;
-#ifdef _WIN32
-    /* Windows places the stack itself (low: no high-entropy ASLR) and commits all of it:
-     * guest code has no stack probes and would step over the guard page. */
-    pthread_attr_setstacksize(&host,stack_bytes);
-#elif defined(__ANDROID__)
+#if   defined(__ANDROID__)
     // Bionic owns and reclaims the host pthread stack. Only the guest x86
     // stack must be low-VA; FEX already allocates it separately below.
     // pthread_attr_setstack with runtime_low_map permanently leaked a
@@ -486,18 +366,11 @@ static ABI int32_t thread_get_prio(GuestThread *t,int *prio) {
 static ABI int32_t thread_set_prio(GuestThread *t,int prio) {
     if (!find_thread(t)) return ERR(3);
     t->attr.prio=prio;
-#ifdef _WIN32
-    if (!t->host_owned && !t->finished) apply_guest_scheduling(t,pthread_gethandle(t->host),"set prio");
-#endif
     return 0;
 }
 static ABI int32_t thread_set_affinity(GuestThread *t,uint64_t mask) {
     if (!find_thread(t)) return ERR(3);
     t->attr.affinity=mask;
-#ifdef _WIN32
-    if (!t->host_owned && !t->finished) apply_guest_scheduling(t,pthread_gethandle(t->host),"set affinity");
-    else if (t==current) apply_guest_scheduling(t,GetCurrentThread(),"set affinity");
-#endif
     return 0;
 }
 static ABI int32_t thread_get_affinity(GuestThread *t,uint64_t *mask) {

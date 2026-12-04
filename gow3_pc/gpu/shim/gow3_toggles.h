@@ -6,13 +6,6 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
-#ifdef _WIN32
-// gow3 (Windows): no signals. The loader's exception handler resumes the faulting thread
-// in gow3_longjmp (src/compat_win.c: no unwinding through the faulting frames).
-typedef unsigned long long sigjmp_buf[32];
-extern "C" __attribute__((returns_twice)) int gow3_setjmp(sigjmp_buf buffer);
-#define sigsetjmp(buffer, save) gow3_setjmp(buffer)
-#endif
 
 extern "C" std::uint64_t runtime_disabled_optimizations;
 /// Recovery point for speculative guest memory reads on this thread (runtime_memory.c).
@@ -92,7 +85,6 @@ inline std::atomic<std::uint64_t> buffer_upload_batches{0};
 inline std::atomic<int> draw_thread_clock{-1};
 inline std::atomic<int> recorder_thread_clock{-1};
 inline std::atomic<int> gpu_thread_clock{-1}; ///< clockid_t of the GPU command thread
-inline std::atomic<unsigned long> gpu_thread_id{0}; ///< Windows thread id of the GPU command thread
 inline std::atomic<std::uint64_t> draws{0}, dispatches{0}, submissions{0};
 /// Frames the GPU command thread has started (display pass), for per-frame diagnostics.
 inline std::atomic<std::uint64_t> gpu_frames{0};

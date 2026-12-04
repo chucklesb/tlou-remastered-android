@@ -10,31 +10,17 @@
 #include "../src/damage_hook.h"
 #include "../src/orb_hook.h"
 #include "gow3_settings.h"
-#ifdef _WIN32
-#include <windows.h>
-#else
 #include <sys/mman.h>
-#endif
 
 static unsigned char* Executable() {
-#ifdef _WIN32
-    auto* code = static_cast<unsigned char*>(VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
-#else
     auto* code = static_cast<unsigned char*>(mmap(nullptr, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0));
     assert(code != MAP_FAILED);
-#endif
     assert(code);
     return code;
 }
 
 static void Seal(unsigned char* code) {
-#ifdef _WIN32
-    DWORD previous;
-    assert(VirtualProtect(code, 4096, PAGE_EXECUTE_READ, &previous));
-    FlushInstructionCache(GetCurrentProcess(), code, 4096);
-#else
     assert(!mprotect(code, 4096, PROT_READ | PROT_EXEC));
-#endif
 }
 
 static uintptr_t Address(const void* p) {
@@ -126,11 +112,7 @@ int main(int argc, char** argv) {
         out << "damage_dealt=2.5\ndamage_taken=0.5\ngreen_orb_multiplier=3\n"
                "blue_orb_multiplier=1000\ngold_orb_multiplier=0\n";
     }
-#ifdef _WIN32
-    _putenv_s("GOW3_CONFIG", path);
-#else
     setenv("GOW3_CONFIG", path, 1);
-#endif
     auto& v = Gow3Settings::Get();
     Gow3Settings::Load();
     assert(v.damage_dealt == 2.5f && v.damage_taken == 0.5f && v.green_orb_multiplier == 3.0f);

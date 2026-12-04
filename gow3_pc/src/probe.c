@@ -11,7 +11,6 @@
 #ifdef __ANDROID__
 #include "android_cpu_policy.h"
 #endif
-#include "red_zone.h"
 #include "orb_hook.h"
 #include "cheat_hook.h"
 #include "actor_hook.h"
@@ -22,10 +21,6 @@
 #if !defined(__GNUC__)
 #error This loader requires GCC or Clang.
 #endif
-#ifdef _WIN32
-#include <windows.h>
-#include <tlhelp32.h>
-#else
 #include <sys/mman.h>
 #include <malloc.h>
 #include <unistd.h>
@@ -41,7 +36,6 @@
 #include <sys/syscall.h>
 #include <sys/uio.h>
 #include "crash_guest_dump.h"
-#endif
 
 typedef struct { uint64_t address, size, flags; } Segment;
 typedef struct { uint64_t target, kind, value, addend; } Reloc;
@@ -64,49 +58,27 @@ static uint64_t read64(FILE *f) {
     for (int i = 7; i >= 0; --i) n = (n << 8) | b[i];
     return n;
 }
-/* Red-zone protection (scripts/red_zone.py): guest code keeps data in the 128 bytes below rsp and
- * Windows writes its exception frame there on every GPU page-tracking fault. */
-static RedZoneTable *red_zone;
 static size_t round_page(size_t size) { return (size + page_size - 1) & ~(page_size - 1); }
 static void *allocate(size_t size) {
     void *low=runtime_low_map(size,PROT_READ|PROT_WRITE);
     if (low) return low;
-#ifdef _WIN32
-    void *p = VirtualAlloc(NULL, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-    if (!p) fail("VirtualAlloc failed");
-#else
     void *p = mmap(NULL, size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     if (p == MAP_FAILED) fail("mmap failed");
-#endif
     return p;
 }
 /* Some games encode image pointers as offsets in a fixed 2 GiB static range.
  * Keep the image there without replacing any existing host mapping. */
 static void *allocate_low_image(size_t size) {
     for (uintptr_t address=UINT64_C(0x400000); address+size<UINT64_C(0x80000000); address+=UINT64_C(0x1000000)) {
-#ifdef _WIN32
-        void *p=VirtualAlloc((void *)address,size,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE);
-        if (p) return p;
-#else
         void *p=mmap((void *)address,size,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS|MAP_FIXED_NOREPLACE,-1,0);
         if (p!=MAP_FAILED) return p;
-#endif
     }
     fail("cannot allocate guest image below 2 GiB");
     return NULL;
 }
 static void protect(void *p, size_t size, unsigned flags) {
-#ifdef _WIN32
-    DWORD old, mode = PAGE_NOACCESS;
-    if (flags & 1) mode = (flags & 2) ? PAGE_EXECUTE_READWRITE : PAGE_EXECUTE_READ;
-    else if (flags & 2) mode = PAGE_READWRITE;
-    else if (flags & 4) mode = PAGE_READONLY;
-    if (!VirtualProtect(p, size, mode, &old)) fail("VirtualProtect failed");
-    FlushInstructionCache(GetCurrentProcess(), p, size);
-#else
     int mode = ((flags & 4) ? PROT_READ : 0) | ((flags & 2) ? PROT_WRITE : 0) | ((flags & 1) ? PROT_EXEC : 0);
     if (mprotect(p, size, mode)) fail("mprotect failed");
-#endif
 }
 static ABI __attribute__((noreturn)) void unresolved(uint32_t id, uintptr_t argument) {
     if (id >= import_count) fail("bad import trap index");
@@ -124,7 +96,7 @@ static ABI __attribute__((noreturn)) void unresolved(uint32_t id, uintptr_t argu
     fflush(NULL);
     _exit(20); /* no destructors: GPU, audio and guest threads are still running */
 }
-#if defined(GUEST_CPU_NATIVE) && !defined(_WIN32)
+#if defined(GUEST_CPU_NATIVE)
 /* enter_on_stack(entry, arg0, arg1, stack_top): call entry(arg0,arg1) on a new stack. */
 void enter_on_stack(void *entry, void *arg0, void *arg1, void *top);
 __asm__(".text\n.globl enter_on_stack\nenter_on_stack:\n"
@@ -133,428 +105,6 @@ __asm__(".text\n.globl enter_on_stack\nenter_on_stack:\n"
         " mov %rbp,%rsp\n pop %rbp\n ret\n");
 #endif
 static ABI void guest_exit(void) { puts("Runtime: process finalizer callback reached"); }
-#ifdef _WIN32
-static void describe_address(char *out, size_t size, uintptr_t address) {
-    HMODULE module=NULL;
-    char name[MAX_PATH]="?";
-    uint64_t protected_site;
-    if (red_zone_site_of_stub(red_zone,address,&protected_site)) {
-        snprintf(out,size,"guest offset 0x%" PRIx64 " (red-zone stub)",protected_site);
-        return;
-    }
-    if (image && address-(uintptr_t)image<0x20000000) { snprintf(out,size,"guest offset 0x%" PRIxPTR,address-(uintptr_t)image); return; }
-    if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,(LPCSTR)address,&module) && module) {
-        GetModuleFileNameA(module,name,sizeof(name));
-        const char *base=strrchr(name,'\\');
-        snprintf(out,size,"%s+0x%" PRIxPTR,base ? base+1 : name,address-(uintptr_t)module);
-        return;
-    }
-    snprintf(out,size,"%p",(void *)address);
-}
-static int fatal_reported;
-static LONG fatal_exception(EXCEPTION_POINTERS *info) {
-    if (__atomic_exchange_n(&fatal_reported,1,__ATOMIC_ACQ_REL)) { Sleep(INFINITE); }
-    const EXCEPTION_RECORD *record=info->ExceptionRecord;
-    const CONTEXT *c=info->ContextRecord;
-    char where[MAX_PATH+64];
-    describe_address(where,sizeof(where),(uintptr_t)c->Rip);
-    if (record->ExceptionCode==EXCEPTION_ACCESS_VIOLATION && record->NumberParameters>=2)
-        fprintf(stderr,"Fault: %s access to %p at %s (thread %lu)\n",
-                record->ExceptionInformation[0]==1 ? "write" : record->ExceptionInformation[0]==8 ? "execute" : "read",
-                (void *)record->ExceptionInformation[1],where,GetCurrentThreadId());
-    else
-        fprintf(stderr,"Fault: exception 0x%08lx at %s (thread %lu)\n",record->ExceptionCode,where,GetCurrentThreadId());
-    fprintf(stderr,"  rax=%016llx rbx=%016llx rcx=%016llx rdx=%016llx\n  rsi=%016llx rdi=%016llx rbp=%016llx rsp=%016llx\n",
-            c->Rax,c->Rbx,c->Rcx,c->Rdx,c->Rsi,c->Rdi,c->Rbp,c->Rsp);
-    if (gpu_enabled) gow3gpu_dump_guest_writes(info);
-    /* Host code: unwound with the executable's unwind tables (optimized host code keeps no frame
-     * pointers); stops at guest code, which has none. */
-    {
-        CONTEXT ctx=*c;
-        for (int depth=0; depth<40; ++depth) {
-            DWORD64 image_base=0;
-            PRUNTIME_FUNCTION fn=RtlLookupFunctionEntry(ctx.Rip,&image_base,NULL);
-            describe_address(where,sizeof(where),(uintptr_t)ctx.Rip);
-            fprintf(stderr,"  host #%d %s\n",depth,where);
-            if (!fn) {
-                if (depth) break;
-                /* A leaf function: its return address is on top of the stack. */
-                DWORD64 ret=0; SIZE_T got=0;
-                if (!ReadProcessMemory(GetCurrentProcess(),(void *)(uintptr_t)ctx.Rsp,&ret,sizeof(ret),&got) || got!=sizeof(ret)) break;
-                ctx.Rip=ret; ctx.Rsp+=8;
-                continue;
-            }
-            PVOID handler_data=NULL; DWORD64 establisher=0;
-            RtlVirtualUnwind(UNW_FLAG_NHANDLER,image_base,ctx.Rip,fn,&ctx,&handler_data,&establisher,NULL);
-            if (!ctx.Rip) break;
-        }
-    }
-    /* rbp chain (guest and host code keep frame pointers). */
-    uintptr_t rbp=(uintptr_t)c->Rbp;
-    for (int depth=0; depth<24 && rbp; ++depth) {
-        uintptr_t frame[2];
-        SIZE_T got=0;
-        if (!ReadProcessMemory(GetCurrentProcess(),(void *)rbp,frame,sizeof(frame),&got) || got!=sizeof(frame) || frame[0]<=rbp) break;
-        describe_address(where,sizeof(where),frame[1]);
-        fprintf(stderr,"  #%d %s\n",depth,where);
-        rbp=frame[0];
-    }
-    fflush(NULL);
-    TerminateProcess(GetCurrentProcess(),3);
-    return EXCEPTION_CONTINUE_SEARCH;
-}
-/* Data watchpoints (diagnostics): tools/watch_write.py arms DR0-DR3 on the guest threads; each hit
- * is logged with the guest offset of the writing code (trap: RIP is after the store) and guest
- * return addresses near the stack top, then execution continues. */
-/* Up to 63 printable bytes at a guest pointer (diagnostics; never faults). */
-static void watch_string(char *out, size_t size, uint64_t address) {
-    unsigned char buf[64]={0}; SIZE_T got=0;
-    out[0]=0;
-    if (address<0x10000 || !ReadProcessMemory(GetCurrentProcess(),(LPCVOID)(uintptr_t)address,buf,sizeof(buf)-1,&got)) return;
-    size_t n=0;
-    while (n<got && n+1<size && buf[n]>=0x20 && buf[n]<0x7f) { out[n]=(char)buf[n]; ++n; }
-    out[n]=0;
-}
-static volatile LONG watch_hits;
-static LONG watch_hit(EXCEPTION_POINTERS *info) {
-#define hits watch_hits
-    CONTEXT *c=info->ContextRecord;
-    DWORD64 dr6=c->Dr6;
-    c->Dr6=0;
-    /* Instruction breakpoints (GOW3_EXEC_WATCH) fault before the instruction: resume past them. */
-    c->EFlags|=0x10000;
-    /* Only guest code is logged: runtime copies of the watched memory would fill the 400 lines. */
-    if (image && c->Rip-(uintptr_t)image<0x2000000 && InterlockedIncrement(&hits)<=400) {
-        char line[1024], s1[64], s2[64];
-        watch_string(s1,sizeof(s1),c->Rsi); watch_string(s2,sizeof(s2),c->Rdx);
-        int n=snprintf(line,sizeof(line),"Watch: dr6 %#llx rip guest %#llx rax %#llx rcx %#llx rdx %#llx rsi %#llx rdi %#llx r8 %#llx r9 %#llx [rsi '%s'] [rdx '%s'] callers",
-                       (unsigned long long)dr6,(unsigned long long)(c->Rip-(uintptr_t)image),(unsigned long long)c->Rax,
-                       (unsigned long long)c->Rcx,(unsigned long long)c->Rdx,(unsigned long long)c->Rsi,(unsigned long long)c->Rdi,
-                       (unsigned long long)c->R8,(unsigned long long)c->R9,s1,s2);
-        const uint64_t *stack=(const uint64_t *)(uintptr_t)c->Rsp;
-        for (int i=0,found=0;i<64 && found<6 && n<(int)sizeof(line)-24;++i) {
-            uint64_t v=stack[i];
-            if (v-(uintptr_t)image<0x2000000) { n+=snprintf(line+n,sizeof(line)-n," %#llx",(unsigned long long)(v-(uintptr_t)image)); ++found; }
-        }
-        puts(line); fflush(stdout);
-    }
-    return EXCEPTION_CONTINUE_EXECUTION;
-#undef hits
-}
-/* GOW3_EXEC_WATCH=<off>[,<off>...] (hex guest image offsets, up to 4): instruction breakpoints
- * on every thread of the process (GOW3_EXEC_WATCH_SECONDS, default 600 s); a helper arms threads as they
- * appear (the guest main thread before guest code starts). Hits are logged by watch_hit. */
-static uint64_t exec_watch[4];
-static int exec_watch_count;
-static HANDLE exec_watch_ready;
-static DWORD exec_watch_armed[8192];
-static volatile LONG exec_watch_armed_count;
-/* Diagnostics: points data watch 0 at `address` (8-byte writes) and re-arms every thread
- * (needs GOW3_EXEC_WATCH set at start, e.g. w:0). Called by the GPU library's checks. */
-void runtime_exec_watch_retarget(uint64_t address) {
-    exec_watch[0]=address|(1ull<<63);
-    if (exec_watch_count<1) exec_watch_count=1;
-    InterlockedExchange(&exec_watch_armed_count,0);
-    printf("Exec watch: data watch moved to %#llx\n",(unsigned long long)address);
-    fflush(stdout);
-}
-static const char *exec_watch_file;
-static void poll_exec_watch_file(void);
-static DWORD WINAPI exec_watch_thread(LPVOID unused) {
-    (void)unused;
-    DWORD *armed=exec_watch_armed;
-    DWORD self=GetCurrentThreadId(), pid=GetCurrentProcessId();
-    ULONGLONG start=GetTickCount64();
-    const char *secs=getenv("GOW3_EXEC_WATCH_SECONDS");
-    const ULONGLONG limit=(secs && atoi(secs)>0 ? (ULONGLONG)atoi(secs) : 600)*1000;
-    for (int round=0; exec_watch_file || GetTickCount64()-start<limit; ++round) {
-        if (round%50==0) poll_exec_watch_file();
-        HANDLE snap=CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD,0);
-        if (snap!=INVALID_HANDLE_VALUE) {
-            THREADENTRY32 te={.dwSize=sizeof(te)};
-            for (BOOL ok=Thread32First(snap,&te); ok; ok=Thread32Next(snap,&te)) {
-                if (te.th32OwnerProcessID!=pid || te.th32ThreadID==self) continue;
-                int known=0;
-                const LONG armed_count=exec_watch_armed_count;
-                for (int i=0;i<armed_count;++i) if (armed[i]==te.th32ThreadID) { known=1; break; }
-                if (known || armed_count==8192) continue;
-                HANDLE t=OpenThread(THREAD_SUSPEND_RESUME|THREAD_GET_CONTEXT|THREAD_SET_CONTEXT,FALSE,te.th32ThreadID);
-                if (!t) continue;
-                if (SuspendThread(t)!=(DWORD)-1) {
-                    CONTEXT ctx={.ContextFlags=CONTEXT_DEBUG_REGISTERS};
-                    if (GetThreadContext(t,&ctx)) {
-                        DWORD64 *dr[4]={&ctx.Dr0,&ctx.Dr1,&ctx.Dr2,&ctx.Dr3};
-                        ctx.Dr7=0;
-                        for (int i=0;i<exec_watch_count;++i) {
-                            /* Bit 63 marks a data watch (w:<absolute address>): 8-byte writes. */
-                            if ((exec_watch[i]>>62)==1) {
-                                *dr[i]=(DWORD64)(exec_watch[i]&~(3ull<<62)&~3ull);
-                                ctx.Dr7|=(1ull<<(2*i))|(3ull<<(16+4*i))|(3ull<<(18+4*i));
-                            } else if (exec_watch[i]>>63) {
-                                *dr[i]=(DWORD64)(exec_watch[i]&~(1ull<<63)&~7ull);
-                                ctx.Dr7|=(1ull<<(2*i))|(1ull<<(16+4*i))|(2ull<<(18+4*i));
-                            } else {
-                                *dr[i]=(DWORD64)(uintptr_t)(image+exec_watch[i]);
-                                ctx.Dr7|=1ull<<(2*i);
-                            }
-                        }
-                        if (SetThreadContext(t,&ctx)) armed[InterlockedIncrement(&exec_watch_armed_count)-1]=te.th32ThreadID;
-                    }
-                    ResumeThread(t);
-                }
-                CloseHandle(t);
-            }
-            CloseHandle(snap);
-        }
-        if (round==0) SetEvent(exec_watch_ready);
-        Sleep(round<200 ? 1 : 20);
-    }
-    printf("Exec watch: done (%ld threads armed)\n",(long)exec_watch_armed_count);
-    return 0;
-}
-/* Bit 62 marks a 4-byte read/write data watch (r:<absolute address>). */
-static int parse_exec_watch(const char *text, uint64_t out[4]) {
-    int count=0;
-    for (const char *p=text; *p && count<4;) {
-        while (*p==' ' || *p=='\n' || *p=='\r') ++p;
-        int data=0, read=0;
-        if ((p[0]=='w' || p[0]=='W') && p[1]==':') { data=1; p+=2; }
-        else if ((p[0]=='r' || p[0]=='R') && p[1]==':') { read=1; p+=2; }
-        char *end=NULL;
-        uint64_t v=strtoull(p,&end,16);
-        if (end==p) break;
-        out[count++]=data ? v|(1ull<<63) : read ? v|(1ull<<62) : v;
-        p=*end==',' ? end+1 : end;
-    }
-    return count;
-}
-/* GOW3_EXEC_WATCH_FILE=<path>: the watch list (same syntax, plus r:<address>) is read from the
- * file every second while the game runs; a changed list re-arms every thread (diagnostics: data
- * watches on heap addresses found at runtime). */
-static const char *exec_watch_file;
-static char exec_watch_file_text[256];
-static void poll_exec_watch_file(void) {
-    if (!exec_watch_file) return;
-    FILE *f=fopen(exec_watch_file,"rb");
-    if (!f) return;
-    char text[256]={0};
-    size_t n=fread(text,1,sizeof(text)-1,f);
-    fclose(f);
-    text[n]=0;
-    if (!strcmp(text,exec_watch_file_text)) return;
-    strcpy(exec_watch_file_text,text);
-    uint64_t list[4]={0};
-    const int count=parse_exec_watch(text,list);
-    for (int i=0;i<4;++i) exec_watch[i]=list[i];
-    exec_watch_count=count;
-    InterlockedExchange(&watch_hits,0);
-    InterlockedExchange(&exec_watch_armed_count,0);
-    printf("Exec watch: %d watches from %s: %s\n",count,exec_watch_file,text);
-    fflush(stdout);
-}
-/* GOW3_POKE=<entry>[,<entry>...]: bytes the runtime keeps set in guest memory, rewritten every
- * 250 ms (cheats: the game's own debug-menu switches).
- * An entry is <offset>[=<value>] (hex guest image offset, value 1 by default) or
- * *<offset>+<add>[=<value>] (the byte <add> past the pointer stored at <offset>). Reads and
- * writes go through Read/WriteProcessMemory: an address not mapped (yet) is skipped. */
-typedef struct { int deref; uint64_t offset, add; unsigned char value; } Poke;
-static Poke pokes[16];
-static int poke_count;
-static DWORD WINAPI poke_thread(LPVOID unused) {
-    (void)unused;
-    const HANDLE self=GetCurrentProcess();
-    for (;;) {
-        for (int i=0;i<poke_count;++i) {
-            uintptr_t address=(uintptr_t)image+(uintptr_t)pokes[i].offset;
-            SIZE_T got=0;
-            if (pokes[i].deref) {
-                uint64_t pointer=0;
-                if (!ReadProcessMemory(self,(LPCVOID)address,&pointer,sizeof(pointer),&got) || got!=sizeof(pointer) || !pointer) continue;
-                address=(uintptr_t)pointer+(uintptr_t)pokes[i].add;
-            }
-            unsigned char current=0;
-            if (ReadProcessMemory(self,(LPCVOID)address,&current,1,&got) && got==1 && current!=pokes[i].value)
-                WriteProcessMemory(self,(LPVOID)address,&pokes[i].value,1,NULL);
-        }
-        Sleep(250);
-    }
-    return 0;
-}
-static void start_pokes(void) {
-    const char *env=getenv("GOW3_POKE");
-    if (!env || !*env || !image) return;
-    const char *p=env;
-    while (*p && poke_count<16) {
-        Poke k={0};
-        char *end;
-        if (*p=='*') { k.deref=1; ++p; }
-        k.offset=strtoull(p,&end,16);
-        p=end;
-        if (k.deref && *p=='+') { k.add=strtoull(p+1,&end,16); p=end; }
-        k.value=1;
-        if (*p=='=') { k.value=(unsigned char)strtoul(p+1,&end,16); p=end; }
-        pokes[poke_count++]=k;
-        while (*p && *p!=',') ++p;
-        if (*p==',') ++p;
-    }
-    printf("Runtime: %d memory switches kept set (GOW3_POKE: %s)\n",poke_count,env);
-    CloseHandle(CreateThread(NULL,0,poke_thread,NULL,0,NULL));
-}
-static void start_exec_watch(void) {
-    const char *env=getenv("GOW3_EXEC_WATCH");
-    exec_watch_file=getenv("GOW3_EXEC_WATCH_FILE");
-    if ((!env || !*env) && !exec_watch_file) return;
-    if (env) exec_watch_count=parse_exec_watch(env,exec_watch);
-    exec_watch_ready=CreateEventA(NULL,TRUE,FALSE,NULL);
-    CloseHandle(CreateThread(NULL,0,exec_watch_thread,NULL,0,NULL));
-    WaitForSingleObject(exec_watch_ready,5000);
-    printf("Exec watch: %d breakpoints armed from %s\n",exec_watch_count,env ? env : "(file)");
-}
-/* GitHub #22 (18 Oct 2026, Windows 10 19041, at start): the games run their job
- * code on PS4 fibers whose stacks lie in guest memory (gow3_fiber.cpp), outside the stack the
- * thread's TEB names. Resuming from any exception there, ntdll's RtlGuardRestoreContext ended the
- * process (FAST_FAIL_INVALID_SET_OF_CONTEXT: the context's rsp outside the TEB stack). The TEB now
- * names the stack the thread is on before an exception is handled: the guest allocation holding
- * rsp, or the thread's own stack again once it is back there. */
-int runtime_memory_region(uintptr_t address, uintptr_t *start, uintptr_t *end, int *mapped);
-static void cover_current_stack(const CONTEXT *context) {
-    NT_TIB *tib=(NT_TIB *)NtCurrentTeb();
-    const uintptr_t sp=(uintptr_t)context->Rsp;
-    if (sp>=(uintptr_t)tib->StackLimit && sp<(uintptr_t)tib->StackBase) return;
-    static _Thread_local uintptr_t own_limit, own_base;
-    if (!own_base) { own_limit=(uintptr_t)tib->StackLimit; own_base=(uintptr_t)tib->StackBase; }
-    if (sp>=own_limit && sp<own_base) {
-        tib->StackLimit=(PVOID)own_limit; tib->StackBase=(PVOID)own_base;
-        return;
-    }
-    /* gow3 19 Oct 2026: a stack in guest memory is bounded by its guest mapping. runtime_memory.c
-     * maps large ranges as several views of at most 2 MiB, so a Windows allocation no longer spans
-     * a mapping: limits taken from it cut fiber stacks that cross a view, and a game stopped
-     * at start ("fiber stack overflow"). Other stacks: their Windows allocation, as before. */
-    uintptr_t guest_start, guest_end;
-    int guest_mapped;
-    if (sp>=UINT64_C(0x1000000000) && sp<UINT64_C(0xfc00000000) &&
-        runtime_memory_region(sp,&guest_start,&guest_end,&guest_mapped) && guest_mapped &&
-        guest_start<=sp && sp<guest_end) {
-        tib->StackLimit=(PVOID)guest_start; tib->StackBase=(PVOID)guest_end;
-        return;
-    }
-    MEMORY_BASIC_INFORMATION region;
-    if (!VirtualQuery((LPCVOID)sp,&region,sizeof(region)) || region.State!=MEM_COMMIT) return;
-    uintptr_t low=(uintptr_t)region.AllocationBase, high=(uintptr_t)region.BaseAddress+region.RegionSize;
-    /* The rest of the allocation above rsp (protection changes split it into regions). */
-    for (int i=0;i<256;++i) {
-        MEMORY_BASIC_INFORMATION next;
-        if (!VirtualQuery((LPCVOID)high,&next,sizeof(next)) || next.AllocationBase!=region.AllocationBase) break;
-        high=(uintptr_t)next.BaseAddress+next.RegionSize;
-    }
-    tib->StackLimit=(PVOID)low; tib->StackBase=(PVOID)high;
-}
-/* GOW3_RED_ZONE_STATS=1: of the faults guest code took, how many were protected instructions. */
-static void note_red_zone_fault(uintptr_t rip) {
-    static int on=-1;
-    if (on<0) { const char *env=getenv("GOW3_RED_ZONE_STATS"); on=env && env[0]=='1'; }
-    if (!on || !red_zone || rip-(uintptr_t)image>=0x20000000) return;
-    static uint64_t total, in_stubs;
-    const uint64_t n=__atomic_add_fetch(&total,1,__ATOMIC_RELAXED);
-    const int stub=rip-(uintptr_t)red_zone->rz_area<red_zone->rz_code_bytes;
-    const uint64_t s=stub ? __atomic_add_fetch(&in_stubs,1,__ATOMIC_RELAXED) : __atomic_load_n(&in_stubs,__ATOMIC_RELAXED);
-    if (!(n&8191)) printf("Red zone: %" PRIu64 " of %" PRIu64 " guest faults came from protected instructions\n",s,n);
-}
-static LONG CALLBACK vectored_fault(EXCEPTION_POINTERS *info) {
-    const EXCEPTION_RECORD *record=info->ExceptionRecord;
-    DWORD code=record->ExceptionCode;
-    cover_current_stack(info->ContextRecord);
-    if (code==EXCEPTION_SINGLE_STEP && (info->ContextRecord->Dr6&0xf)) return watch_hit(info);
-    if (code==EXCEPTION_ACCESS_VIOLATION && record->NumberParameters>=2) {
-        /* GOW3_FAULT_TRACE=1: the first 64 access violations (diagnostics), written directly so
-         * that a fault the process doesn't survive still shows: kind, address, instruction. */
-        static int trace=-1;
-        if (trace<0) { const char *env=getenv("GOW3_FAULT_TRACE"); trace=env && env[0]=='1' ? 64 : 0; }
-        if (trace>0) {
-            --trace;
-            char line[256];
-            uintptr_t rip=(uintptr_t)info->ContextRecord->Rip;
-            HMODULE module=NULL; char name[MAX_PATH]="?";
-            if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,(LPCSTR)rip,&module))
-                GetModuleFileNameA(module,name,sizeof(name));
-            const char *base=strrchr(name,'\\');
-            int n=snprintf(line,sizeof(line),"AV %s %p rip %p (%s+%#llx, guest %#llx) thread %lu\n",
-                           record->ExceptionInformation[0]==1 ? "write" : record->ExceptionInformation[0]==8 ? "exec" : "read",
-                           (void *)record->ExceptionInformation[1],(void *)rip,base ? base+1 : name,
-                           module ? (unsigned long long)(rip-(uintptr_t)module) : 0ULL,
-                           image && rip-(uintptr_t)image<0x20000000 ? (unsigned long long)(rip-(uintptr_t)image) : 0ULL,
-                           GetCurrentThreadId());
-            DWORD written; WriteFile(GetStdHandle(STD_OUTPUT_HANDLE),line,(DWORD)n,&written,NULL);
-        }
-        /* GPU page tracking (write-protected guest pages) is resolved first, except during a
-         * speculative read (draw preparation workers): resolving a GPU-modified page there waits
-         * for the GPU thread, which may be waiting for a lock that worker holds (seen in a
-         * level load). Such a fault takes the recovery path; the GPU thread does that draw. */
-        if (gpu_enabled && !runtime_fault_recover) {
-            /* A fault inside the GPU fault handlers is legitimate a level or two deep (a handler
-             * touching another tracked page). A bug there recursed until the thread's stack ran
-             * out and the game froze for good (18 Oct 2026: the page table indexed
-             * with a garbage address, thousands of levels). Deeper than 8: a report, and stop. */
-            static _Thread_local int handler_depth;
-            if (handler_depth>=8) {
-                fprintf(stderr,"Fault handler: faulted inside itself %d levels deep\n",handler_depth);
-                return fatal_exception(info);
-            }
-            ++handler_depth;
-            const int handled=gow3gpu_handle_fault(info,(void *)record->ExceptionInformation[1]);
-            --handler_depth;
-            if (handled) {
-                note_red_zone_fault((uintptr_t)info->ContextRecord->Rip);
-                return EXCEPTION_CONTINUE_EXECUTION;
-            }
-        }
-        if (runtime_fault_recover) {
-            /* A speculative guest memory read (GPU draw preparation) faulted: the thread resumes
-             * in gow3_longjmp, outside the exception dispatcher, back at its recovery point. */
-            unsigned long long *buffer=*runtime_fault_recover;
-            runtime_fault_recover=NULL;
-            CONTEXT *c=info->ContextRecord;
-            c->Rsp=((c->Rsp-128)&~(DWORD64)15)-40;
-            c->Rcx=(DWORD64)(uintptr_t)buffer;
-            c->Rdx=1;
-            c->Rip=(DWORD64)(uintptr_t)gow3_longjmp;
-            return EXCEPTION_CONTINUE_EXECUTION;
-        }
-    }
-    if (code==EXCEPTION_ACCESS_VIOLATION || code==EXCEPTION_ILLEGAL_INSTRUCTION || code==EXCEPTION_PRIV_INSTRUCTION ||
-        code==EXCEPTION_STACK_OVERFLOW || code==EXCEPTION_INT_DIVIDE_BY_ZERO || code==EXCEPTION_DATATYPE_MISALIGNMENT) {
-        /* Faults in guest code, the loader or the runtime end the process with a report; drivers
-         * and system libraries may handle their own exceptions. */
-        uintptr_t rip=(uintptr_t)info->ContextRecord->Rip;
-        HMODULE self=GetModuleHandleA(NULL), module=NULL;
-        int ours=(image && rip-(uintptr_t)image<0x20000000) ||
-                 (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,(LPCSTR)rip,&module) && module==self) ||
-                 !module;
-        if (ours) return fatal_exception(info);
-    }
-    /* GOW3_STRICT_HANDLES=1: a closed or invalid handle used anywhere is reported (diagnostics). */
-    if (code==0xC0000008 /* STATUS_INVALID_HANDLE */) return fatal_exception(info);
-    return EXCEPTION_CONTINUE_SEARCH;
-}
-static LONG WINAPI unhandled_fault(EXCEPTION_POINTERS *info) { return fatal_exception(info); }
-/* Guest code reads its TCB with `mov rax, gs:[0]` (link_*.py rewrote fs:[0]); on Windows
- * the displacement becomes the TEB TLS slot that holds the guest TCB (runtime_thread.c). */
-uint32_t runtime_thread_tcb_offset(void);
-static uint64_t patch_tcb_loads(const Segment *segments, uint64_t count) {
-    static const unsigned char load[]={0x65,0x48,0x8b,0x04,0x25,0,0,0,0};
-    uint32_t displacement=runtime_thread_tcb_offset();
-    uint64_t patched=0;
-    for (uint64_t s=0;s<count;++s) {
-        if (!(segments[s].flags&1) || segments[s].size<sizeof(load)) continue;
-        unsigned char *at=image+segments[s].address, *end=at+segments[s].size-sizeof(load);
-        for (; at<=end; ++at)
-            if (at[0]==0x65 && !memcmp(at,load,sizeof(load))) { memcpy(at+5,&displacement,4); ++patched; at+=sizeof(load)-1; }
-    }
-    return patched;
-}
-#endif
-#ifndef _WIN32
 static void fault(int sig, siginfo_t *info, void *context) {
     /* FEX JIT faults are handled before PS4 GPU page tracking. */
     if (guest_cpu_handle_fault(sig,info,context)) return;
@@ -608,8 +158,6 @@ static void fault(int sig, siginfo_t *info, void *context) {
 #endif
     _exit(128 + sig);
 }
-#endif
-#ifndef _WIN32
 /* Watchdog: dump RIP and the rbp frame chain of every thread (guest offsets
  * when inside the image). Reads use process_vm_readv so bad frames cannot fault. */
 static uintptr_t exe_base;
@@ -658,7 +206,6 @@ static void watchdog(int sig, siginfo_t *info, void *context) {
     usleep(100000);
     _exit(128 + sig);
 }
-#endif
 /* param.sfo lookup: string or integer value of key, 0 when absent. */
 static int sfo_value(const char *path, const char *key, char *text, size_t text_size, uint32_t *number) {
     FILE *f=fopen(path,"rb");
@@ -820,25 +367,8 @@ static int install_jump(uint64_t at, unsigned length, unsigned char *stub) {
 /* A page for hook stubs within relative-jump range of the image (the image sits below 2 GiB with
  * --low-image; a page anywhere may be out of range). */
 static unsigned char *allocate_near_image(uint64_t size) {
-#ifdef _WIN32
-    /* Free regions within +-1.5 GiB of the image (below it too: the linked modules and runtime
-     * reservations can fill the space right above it). */
-    const uintptr_t lo = (uintptr_t)image > UINT64_C(0x60000000) ? (uintptr_t)image - UINT64_C(0x60000000) : 0x10000;
-    const uintptr_t hi = (uintptr_t)image + (uintptr_t)size + UINT64_C(0x60000000);
-    MEMORY_BASIC_INFORMATION info;
-    for (uintptr_t address = lo; address < hi && VirtualQuery((void *)address, &info, sizeof(info));
-         address = (uintptr_t)info.BaseAddress + info.RegionSize) {
-        if (info.State != MEM_FREE) continue;
-        const uintptr_t start = ((uintptr_t)info.BaseAddress + 0xffff) & ~(uintptr_t)0xffff;
-        if (start + page_size > (uintptr_t)info.BaseAddress + info.RegionSize) continue;
-        void *p = VirtualAlloc((void *)start, page_size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
-        if (p) return p;
-    }
-    return NULL;
-#else
     (void)size;
     return allocate(page_size);
-#endif
 }
 /* Mouse look stub (src/runtime_mouselook.h): saves rax, rcx, rdx, rsi, rdi, r8-r11 and xmm0-7
  * (the entry's argument and scratch registers; rsp stays 16-byte aligned at the call), calls the
@@ -975,24 +505,6 @@ static void apply_patches(const char *path, Segment *segments, uint64_t ns, cons
  * released before the new process opens its own. */
 void runtime_restart(void) {
     fflush(NULL);
-#ifdef _WIN32
-    /* run.py sets GOW3_RESTART_COMMAND: the launch command line, started again (new patches). */
-    const char *command=getenv("GOW3_RESTART_COMMAND");
-    puts("Runtime: restarting through run.py");
-    if (!command || !*command) { fputs("runtime_restart: GOW3_RESTART_COMMAND is not set\n",stderr); _exit(1); }
-    char *line=_strdup(command);
-    /* Same output handles: a launcher reading the game's log keeps reading the new launch. */
-    STARTUPINFOA startup={.cb=sizeof(startup),.dwFlags=STARTF_USESTDHANDLES,
-                          .hStdInput=GetStdHandle(STD_INPUT_HANDLE),.hStdOutput=GetStdHandle(STD_OUTPUT_HANDLE),
-                          .hStdError=GetStdHandle(STD_ERROR_HANDLE)};
-    PROCESS_INFORMATION process;
-    if (!line || !CreateProcessA(NULL,line,NULL,NULL,TRUE,0,NULL,NULL,&startup,&process)) {
-        fprintf(stderr,"runtime_restart: CreateProcess failed (%lu)\n",GetLastError()); _exit(1);
-    }
-    CloseHandle(process.hThread); CloseHandle(process.hProcess);
-    /* The new launch waits for this process's GPU device to go away (run.py --after). */
-    TerminateProcess(GetCurrentProcess(),0);
-#else
     const char *command = getenv("GOW3_RESTART_COMMAND");
     syscall(SYS_close_range, 3u, ~0u, 0u);
     if (command && *command) {
@@ -1004,7 +516,6 @@ void runtime_restart(void) {
     }
     perror("runtime_restart: exec");
     _exit(1);
-#endif
 }
 
 int main(int argc, char **argv) {
@@ -1012,7 +523,6 @@ int main(int argc, char **argv) {
 #ifdef __ANDROID__
     tlou_cpu_policy_prepare();
 #endif
-#ifndef _WIN32
     /* Keep host heap objects handed to the guest (thread handles, TLS) in the
        non-PIE brk heap, i.e. below 1 TiB: the guest packs pointers into 40 bits. */
 #ifndef __ANDROID__
@@ -1021,21 +531,14 @@ int main(int argc, char **argv) {
 #endif
     /* FEX uses runtime_low_map to keep guest pointers representable in 40 bits. */
     guest_cpu_init(runtime_low_map);
-#endif
     if (argc == 2 && !strcmp(argv[1], "--vulkan-only")) return vulkan_smoke();
-#ifdef _WIN32
-    /* The PS4 user range must stay free of host allocations (GPU driver, heaps), and the guest
-     * TCB needs one of the 64 TEB TLS slots before DLLs (Vulkan drivers) take them. */
-    runtime_memory_reserve();
-    runtime_thread_tcb_offset();
-#endif
     int cpu_only = 0, strict_imports = 0, check_imports = 0, game_hooks = 1, low_image = 0;
     /* Guest argv: --guest-path is argv[0], then --guest-arg values (a LoadExec handoff passes the
      * new program's complete argv). */
     const char *guest_argv[17]={"/app0/eboot.bin"};
     int guest_argc=1;
     unsigned timeout_seconds = 10;
-    const char *content_profile=NULL, *app0=NULL, *user_dir=NULL, *patch_file=NULL, *red_zone_file=NULL;
+    const char *content_profile=NULL, *app0=NULL, *user_dir=NULL, *patch_file=NULL;
     const char *app0_overlays[4]; int app0_overlay_count=0;
     for (int i = 2; i < argc; ++i) {
         if (!strcmp(argv[i], "--cpu-only")) cpu_only = 1;
@@ -1051,7 +554,6 @@ int main(int argc, char **argv) {
         }
         else if (!strcmp(argv[i], "--user") && i+1<argc) user_dir=argv[++i];
         else if (!strcmp(argv[i], "--patches") && i+1<argc) patch_file=argv[++i];
-        else if (!strcmp(argv[i], "--red-zone") && i+1<argc) red_zone_file=argv[++i];
         else if (!strcmp(argv[i], "--timeout") && i+1<argc) timeout_seconds=(unsigned)strtoul(argv[++i],NULL,10);
         else if (!strcmp(argv[i], "--guest-path") && i+1<argc) guest_argv[0]=argv[++i];
         else if (!strcmp(argv[i], "--guest-arg") && i+1<argc) {
@@ -1060,10 +562,6 @@ int main(int argc, char **argv) {
         }
         else { fprintf(stderr, "Unknown option: %s\n", argv[i]); return 1; }
     }
-#ifndef _WIN32
-    /* The red-zone relay code is Windows-only; reject instead of silently ignoring it. */
-    if (red_zone_file) { fputs("TLOU: --red-zone is currently Windows-only\n",stderr); return 2; }
-#endif
     if (argc < 2) {
         fprintf(stderr, "Usage: %s boot.bin [--cpu-only] [--strict-imports] [--check-imports] [--no-game-hooks] [--content-profile file] [--app0 dir] [--app0-overlay dir]... [--user dir] [--patches file] [--timeout seconds] [--guest-path /app0/file] [--guest-arg value]... | --vulkan-only\n", argv[0]);
         return 1;
@@ -1102,20 +600,6 @@ int main(int argc, char **argv) {
             runtime_savedata_configure(id);
     }
     gow3gpu_register_kernel();
-#ifdef _WIN32
-    SYSTEM_INFO system_info; GetSystemInfo(&system_info); page_size = system_info.dwPageSize;
-    AddVectoredExceptionHandler(1, vectored_fault);
-    SetUnhandledExceptionFilter(unhandled_fault);
-    runtime_host_scheduling_init();
-    if (getenv("GOW3_STRICT_HANDLES")) {
-        PROCESS_MITIGATION_STRICT_HANDLE_CHECK_POLICY strict={0};
-        strict.RaiseExceptionOnInvalidHandleReference=1;
-        strict.HandleExceptionsPermanentlyEnabled=1;
-        if (!SetProcessMitigationPolicy(ProcessStrictHandleCheckPolicy,&strict,sizeof(strict)))
-            fprintf(stderr,"GOW3_STRICT_HANDLES: policy not set (%lu)\n",GetLastError());
-    }
-    (void)timeout_seconds; /* no watchdog on Windows */
-#else
     page_size = (size_t)sysconf(_SC_PAGESIZE);
     struct sigaction sa = {0}; sa.sa_sigaction = fault; sa.sa_flags = SA_SIGINFO;
     sigemptyset(&sa.sa_mask);
@@ -1127,7 +611,6 @@ int main(int argc, char **argv) {
     struct sigaction alarm_action = {0}; alarm_action.sa_sigaction = watchdog; alarm_action.sa_flags = SA_SIGINFO;
     sigemptyset(&alarm_action.sa_mask); sigaction(SIGALRM, &alarm_action, NULL);
     alarm(timeout_seconds); /* 0 disables the watchdog */
-#endif
     FILE *f = fopen(argv[1], "rb");
     if (!f) fail("cannot open boot file; run prepare.py first");
     char magic[8];
@@ -1226,24 +709,11 @@ int main(int argc, char **argv) {
             if (!executable) fail("native function is not executable");
         }
     }
-    /* The red-zone stubs follow the image (rel32 jmps reach them). */
-#ifdef _WIN32
-    if (red_zone_file) red_zone=red_zone_load(red_zone_file);
-    if (red_zone && red_zone->rz_code_offset!=round_page(size)) {
-        printf("Red zone: protection unavailable (stub offset does not match this page size)\n");
-        red_zone=NULL;
-    }
-#endif
-    const size_t red_zone_area = red_zone ? round_page(red_zone_code_size(red_zone)) : 0;
-    const size_t image_area = round_page(size) + red_zone_area;
+    const size_t image_area = round_page(size);
     image = low_image ? allocate_low_image(image_area) : allocate(image_area);
     printf("Guest image base: %p (%s)\n",image,low_image ? "below 2 GiB" : "default range");
     if (fread(image, 1, size, f) != size || fgetc(f) != EOF) fail("incorrect memory image size");
     fclose(f);
-    if (red_zone && !red_zone_matches(red_zone, image, size)) {
-        printf("Red zone: protection unavailable (the table is for another image)\n");
-        red_zone = NULL;
-    }
     if (!cpu_only) {
         char title[128]="The Last of Us Remastered", serial[16]="UNKNOWN", sfo[4096];
         uint32_t attributes=0;
@@ -1325,16 +795,6 @@ int main(int argc, char **argv) {
 #else
     if (game_hooks) puts("TLOU: native instruction hooks disabled under FEX; verified image patches remain enabled.");
 #endif
-#ifdef _WIN32
-    printf("Guest TCB loads redirected to the TEB TLS slot: %" PRIu64 "\n", patch_tcb_loads(segments, ns));
-#endif
-    /* Last: a group whose bytes a patch, a hook or the TCB rewrite changed is skipped whole. */
-    if (red_zone) {
-        const RedZoneReport report = red_zone_apply(red_zone, image, image + round_page(size));
-        printf("Red zone: %u instructions protected in %u patches (%u through relays), %u patches skipped\n",
-               report.protected_instructions, report.groups, report.short_relays, report.skipped);
-        protect(image + round_page(size), red_zone_area, 5);
-    }
     protect(traps, round_page((import_count + 1) * 32), 5);
     protect(image, round_page(size), 0);
     int executable_entry = 0;
@@ -1369,10 +829,6 @@ int main(int argc, char **argv) {
         }
     }
     printf("Entering original x86-64 code at guest offset 0x%" PRIx64 "\n", entry);
-#ifdef _WIN32
-    start_exec_watch();
-    start_pokes();
-#endif
     entered_game=1;
     struct { uint64_t argc; const char *argv[17]; } params = {(uint64_t)guest_argc, {NULL}};
     for (int i=0;i<guest_argc;++i) params.argv[i]=guest_argv[i];
@@ -1381,10 +837,6 @@ int main(int argc, char **argv) {
         for (int i=0;i<guest_argc;++i) printf(" \"%s\"",guest_argv[i]);
         putchar('\n');
     }
-#ifdef _WIN32
-    typedef void (ABI *Entry)(void *, void (ABI *)(void));
-    ((Entry)(image + entry))(&params, guest_exit);
-#else
     /* The guest main thread runs on a stack below 1 TiB like PS4 stacks. */
     enum { MAIN_STACK=8*1024*1024 };
     unsigned char *stack=runtime_low_map(MAIN_STACK,PROT_READ|PROT_WRITE);
@@ -1398,7 +850,6 @@ int main(int argc, char **argv) {
     tlou_cpu_policy_apply("guest main",1);
 #endif
     guest_cpu_call((uintptr_t)(image+entry),2,entry_args);
-#endif
 #endif
     fail("entry unexpectedly returned");
 }

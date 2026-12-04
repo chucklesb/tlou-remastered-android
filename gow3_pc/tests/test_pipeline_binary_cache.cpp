@@ -326,9 +326,6 @@ void TestRealDriver(const std::filesystem::path& directory) {
 } // namespace
 
 int main(int argc, char** argv) {
-#ifdef _WIN32
-    _set_error_mode(_OUT_TO_STDERR);
-#endif
     if (argc == 3 && std::string_view(argv[1]) == "--gpu") {
         TestRealDriver(argv[2]);
         return 0;
