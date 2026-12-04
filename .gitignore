@@ -1,10 +1,62 @@
-# Game files, player data and build output never belong in this repository.
+# Game files, player data and anything derived from them never belong in this repository.
 /game/
 /user/
 /reference/
 /dist/
 *.pkg
 /analysis/*
+
+# Internal docs and machine-specific settings stay local.
+/docs/internal/
+/CLAUDE.local.md
+
+# Native build output and dependencies
+/out/
+/.local-deps/
 /gow3_pc/out/
+*.o
+*.a
+*.so
+
+# Android and Gradle
+/android-launcher/.gradle/
+/android-launcher/**/build/
+/android-launcher/local.properties
+*.apk
+*.aab
+*.idsig
+captures/
+
+# Signing keys, certificates and secrets
+*.jks
+*.keystore
+*.pem
+*.key
+*.p12
+.env
+.env.*
+!.env.example
+
+# Python
 __pycache__/
 *.pyc
+.venv/
+.pytest_cache/
+
+# Nix
+result
+result-*
+.direnv/
+
+# Logs and temporary files
+*.log
+*.tmp
+
+# Editors and operating systems
+.idea/
+.vscode/
+*.iml
+*.swp
+*~
+.DS_Store
+Thumbs.db
