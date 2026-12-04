@@ -11,11 +11,9 @@ settings, `gow3_*` files).
 | `scripts/` | Preparation of a game executable (`prepare.py`, `link_modules.py`, `content_profile.py`) and the update view (`game_update.py`). |
 | `tests/` | Unit tests of runtime and GPU parts (CMake targets, built on demand). |
 
-The Android build is in `android/bionic/`. `./build.sh` builds the runtime for a Linux desktop
-host (`out/gow3-probe`, with the dependencies from `shell.nix`), which is used for development and
-the unit tests.
+The runtime is built for Android by the scripts in `android/bionic/`.
 
-Useful settings (environment, for diagnostics; `tools/probe_tlou.py` sets the usual ones):
+Useful settings (environment, for diagnostics; the Android launcher sets the usual ones):
 
 | Variable | Effect |
 |---|---|
