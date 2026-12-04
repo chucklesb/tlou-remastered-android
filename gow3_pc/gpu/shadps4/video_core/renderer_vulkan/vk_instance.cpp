@@ -718,7 +718,6 @@ bool Instance::CreateDevice() {
                 // Advertised capability for formatless image reads: enable only when supported.
                 .shaderStorageImageReadWithoutFormat =
                     features.shaderStorageImageReadWithoutFormat,
-                // gow3: required by the FSR 3 accumulate shaders (vk_temporal_upscaler).
                 .shaderStorageImageWriteWithoutFormat =
                     features.shaderStorageImageWriteWithoutFormat,
                 .shaderClipDistance = features.shaderClipDistance,

@@ -1330,17 +1330,6 @@ void Rasterizer::PrepareRenderState(const GraphicsPipeline* pipeline) {
             color.info.size.width == depth.info.size.width &&
             color.info.size.height == depth.info.size.height) {
             upscaler->OnSceneColor(cb_descs[0].first);
-            // Blended geometry without depth writes (not full-screen passes): transparents and
-            // effects start. Blended layers writing depth (decals, wet/blood ground) are
-            // surfaces and stay in the history.
-            if (regs.blend_control[0].enable && !regs.color_buffers[0].info.blend_bypass &&
-                !regs.depth_control.depth_write_enable &&
-                (regs.num_indices > 6 || regs.num_instances.NumInstances() > 1)) {
-                upscaler->OnBlendedSceneDraw();
-            } else if (regs.num_indices <= 6 && regs.num_instances.NumInstances() <= 1) {
-                // A full-screen pass over the scene (the fog composite): the transparents are in.
-                upscaler->OnSceneComposite();
-            }
         }
     }
 }
@@ -3591,9 +3580,6 @@ void Rasterizer::DispatchRecord(const ComputePipeline* pipeline) {
             });
         }
     };
-    if (upscaler->Enabled()) {
-        upscaler->OnDispatch(cs.pgm_hash);
-    }
     if (ExecuteShaderHLE(cs, Regs(), cs_program, *this)) {
         return;
     }

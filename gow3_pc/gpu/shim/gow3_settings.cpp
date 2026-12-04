@@ -120,24 +120,10 @@ void Set(Values& v, const std::string& key, const std::string& value) {
         }
     } else if (key == "preset") {
         v.preset = std::clamp(i, 0, PresetCount - 1);
-    } else if (key == "sharpen") {
-        v.sharpen = i != 0;
-    } else if (key == "sharpness") {
-        v.sharpness = Clamp(f, 0.0f, 2.0f);
     } else if (key == "jitter") {
         v.jitter = i != 0;
-    } else if (key == "reactive") {
-        v.reactive = i != 0;
     } else if (key == "object_motion") {
         v.object_motion = i != 0;
-    } else if (key == "reactive_scale") {
-        v.reactive_scale = Clamp(f, 0.0f, 16.0f);
-    } else if (key == "reactive_threshold") {
-        v.reactive_threshold = Clamp(f, 0.0f, 1.0f);
-    } else if (key == "reactive_max") {
-        v.reactive_max = Clamp(f, 0.0f, 1.0f);
-    } else if (key == "debug_view") {
-        v.debug_view = std::clamp(i, 0, DebugViewCount - 1);
     } else if (key == "show_fps") {
         v.show_fps = i != 0;
     } else if (key == "display_mode") {
@@ -255,9 +241,7 @@ void Load() {
         }
     }
     const std::pair<const char*, const char*> env_keys[] = {
-        {"GOW3_FSR_SHARPNESS", "sharpness"},        {"GOW3_JITTER", "jitter"},
-        {"GOW3_REACTIVE", "reactive"},              {"GOW3_REACTIVE_SCALE", "reactive_scale"},
-        {"GOW3_REACTIVE_THRESHOLD", "reactive_threshold"}, {"GOW3_REACTIVE_MAX", "reactive_max"},
+        {"GOW3_JITTER", "jitter"},
         {"GOW3_UPSCALE_PRESET", "preset"},            {"GOW3_OBJECT_MOTION", "object_motion"},
         {"GOW3_ASYNC_SHADERS", "async_shaders"},      {"GOW3_DEFERRED_READBACK", "deferred_readback"},
         // Mobile FPS unlock must update the same live VSync state used by
@@ -279,7 +263,6 @@ void Load() {
         }
     }
     v.startup_preset = v.preset;
-    v.startup_upscaler = v.upscaler;
     v.startup_object_motion = v.object_motion;
     v.startup_output_res = v.output_res;
     v.startup_live_resolution = v.live_resolution;
@@ -307,17 +290,13 @@ bool FixedRenderSession() {
 
 int RenderPreset() {
     const auto& v = Get();
-    return FixedRenderSession() ? v.startup_preset :
-        v.upscaler == UpscalerTaa ? NativeAA : v.preset.load();
+    return FixedRenderSession() ? v.startup_preset : v.preset.load();
 }
 
 bool ResolutionNeedsRestart() {
     const auto& v = Get();
-    // TAA needs the live path (native guest targets): run.sh selects it on restart.
     return FixedRenderSession() &&
-        (v.preset != v.startup_preset || v.output_res != v.startup_output_res ||
-         (v.upscaler == UpscalerOff) != (v.startup_upscaler == UpscalerOff) ||
-         (v.upscaler == UpscalerTaa) != (v.startup_upscaler == UpscalerTaa));
+        (v.preset != v.startup_preset || v.output_res != v.startup_output_res);
 }
 
 namespace {
@@ -363,14 +342,9 @@ KeyValues Current() {
     const auto& v = Get();
     std::string text;
     Append(text,
-                 "upscaler=%s\npreset=%d\nsharpen=%d\nsharpness=%.2f\njitter=%d\n"
-                 "reactive=%d\nobject_motion=%d\nreactive_scale=%.2f\nreactive_threshold=%.2f\nreactive_max=%.2f\n"
-                 "debug_view=%d\nshow_fps=%d\n",
-                 UpscalerName(v.upscaler), v.preset.load(), int(v.sharpen.load()),
-                 v.sharpness.load(), int(v.jitter.load()), int(v.reactive.load()),
-                 int(v.object_motion.load()),
-                 v.reactive_scale.load(), v.reactive_threshold.load(), v.reactive_max.load(),
-                 v.debug_view.load(), int(v.show_fps.load()));
+                 "upscaler=%s\npreset=%d\njitter=%d\nobject_motion=%d\nshow_fps=%d\n",
+                 UpscalerName(v.upscaler), v.preset.load(), int(v.jitter.load()),
+                 int(v.object_motion.load()), int(v.show_fps.load()));
     Append(text, "output_res=%dx%d\n", OutputWidths[v.output_res], OutputHeights[v.output_res]);
     Append(text,
                  "overlay_fps=%d\noverlay_frametime=%d\noverlay_upscaler=%d\noverlay_gpu=%d\n"
@@ -457,7 +431,7 @@ const char* PresetName(int preset) {
 }
 
 const char* UpscalerName(int upscaler) {
-    static constexpr const char* names[UpscalerCount] = {"off", "fsr3", "taa"};
+    static constexpr const char* names[UpscalerCount] = {"off"};
     return names[std::clamp(upscaler, 0, UpscalerCount - 1)];
 }
 

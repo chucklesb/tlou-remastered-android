@@ -206,27 +206,6 @@ float CameraMotion::Near() const noexcept {
     return -current.proj[3] / current.proj[2];
 }
 
-std::array<std::array<float, 4>, 3> CameraMotion::TaaDepthParameters() const noexcept {
-    if (velocity_mode) {
-        // gow3: the velocity pass's camera in taa.comp's terms: view z = w / (depth - z) and view
-        // xy = ndc xy z / proj xy (the frustum is centred: c0 / 2 + c2 = 0), the previous view z
-        // is the previous clip w row, and the projection's depth terms stay the same.
-        const auto& camera = velocity_camera;
-        if (!camera.valid || camera.uv_to_view[0] == 0.0f || camera.uv_to_view[1] == 0.0f) {
-            return {};
-        }
-        const std::array<float, 4> proj{2.0f / camera.uv_to_view[0],
-                                        -2.0f / camera.uv_to_view[1], camera.depth_to_z[0],
-                                        camera.depth_to_z[1]};
-        return {proj, proj,
-                {camera.to_previous_clip[8], camera.to_previous_clip[9],
-                 camera.to_previous_clip[10], camera.to_previous_clip[11]}};
-    }
-    const auto transform = Multiply(previous.view, current.inv_view);
-    return {current.proj, previous.proj,
-            {transform[8], transform[9], transform[10], transform[11]}};
-}
-
 vk::ImageView CameraMotion::ObjectMotionView() const noexcept {
     return object_motion && object_motion->Enabled() ? object_motion->View() : vk::ImageView{};
 }

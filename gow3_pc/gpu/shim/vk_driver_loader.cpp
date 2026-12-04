@@ -2,7 +2,7 @@
 // Original implementation: gpu/shim/vk_driver_loader.{cpp,h}. See docs/BIONIC_EXPERIMENT.md.
 // gow3: Vulkan driver loading. Nothing in the process links against libvulkan: this file is the
 // only dlopen of a Vulkan library and everything else comes from the entry point it returns
-// (vulkan-hpp's dispatcher, VMA, FFX, Dear ImGui, the smoke test).
+// (vulkan-hpp's dispatcher, VMA, Dear ImGui, the smoke test).
 //
 //  - GOW3_VULKAN_DRIVER unset or empty: the platform's Vulkan loader, dlopen("libvulkan.so")
 //    (libvulkan.so.1 on glibc). On Android that is the system loader and the phone's stock driver;

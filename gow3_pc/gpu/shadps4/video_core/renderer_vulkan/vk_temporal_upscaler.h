@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// gow3: temporal upscaling of the HDR scene color (docs/upscaler.md). Off for God of War III
-// until its scene color, depth and camera constants are found (run.py). GOW3_UPSCALER=fsr3
-// runs FSR 3.1 (FireBurn/FSR-Vulkan, native Vulkan) on the scene color right before the
-// post-processing combine pass, with the scene depth and camera motion vectors, and writes the
-// result back so the game's own post, tonemap and UI continue unchanged (Native AA preset).
+// gow3: the scene and UI tracking left from upstream's temporal upscaler. No temporal back end
+// remains, so Active() is always false; what runs is the bookkeeping around scene targets, the
+// output-size UI image and the display override.
 //
 // Guest targets stay at 1920x1080. Host scene targets use output/preset dimensions,
 // resized at frame boundaries. At 1080p HDR reconstruction precedes post; other outputs
@@ -24,7 +22,6 @@
 #include "video_core/renderer_vulkan/vk_common.h"
 #include "video_core/texture_cache/image.h"
 
-struct FfxVkPortableUpscaleContext;
 
 namespace VideoCore {
 class TextureCache;
@@ -52,22 +49,10 @@ public:
     /// A draw into a full-size RGBA16F target with the scene depth: the scene color.
     void OnSceneColor(VideoCore::ImageId color);
 
-    /// A blended (transparent) draw into the scene color that is not a full-screen pass: the
-    /// first one of a frame snapshots the opaque scene for the reactive mask.
-    void OnBlendedSceneDraw();
-
-    /// A full-screen pass into the scene color: after a snapshot, the reactive mask is taken
-    /// before it (the fog composite rewrites every pixel).
-    void OnSceneComposite();
-
-    /// Before a compute dispatch: the post-processing combine shader triggers the upscale.
-    void OnDispatch(u64 cs_hash);
-
     /// Start of a frame in the command stream (display pass).
     bool OnFrameStart();
     bool RasterScaling() const;
-    /// gow3: LOD bias for scene materials, log2(render / output) while a reduced scene is
-    /// upscaled (0 at native size, for TAA and without an upscaler).
+    /// gow3: LOD bias for scene materials; 0, since nothing is upscaled.
     [[nodiscard]] float SceneMipBias() const;
     /// gow3: the state RedirectColor/RedirectDepth/RasterScaling depend on, for memoizing a
     /// draw's render state (Rasterizer::BeginRendering).
@@ -148,8 +133,6 @@ private:
     std::array<ViewEntry, 6> view_cache{};
     u64 view_uses = 0;
 
-    void Run();
-    void RunScaled();
     void RunUiOnly(VideoCore::ImageId color, VideoCore::ImageId depth);
     void EnsureUiResources(u32 width, u32 height, vk::Format color, vk::Format depth);
     void PrepareUiDepth(VideoCore::ImageId depth);
@@ -166,17 +149,8 @@ private:
     [[nodiscard]] std::array<u32, 2> SceneSize(u32 w, u32 h) const;
     // The scene color is drawn into a reduced SceneTargets proxy (live presets).
     [[nodiscard]] bool ReducedScene(const VideoCore::Image& color) const;
-    /// Available and switched on (menu setting, toggle 1 << 24).
+    /// A temporal upscale runs this frame; always false, no temporal back end is left.
     [[nodiscard]] bool Active() const;
-    [[nodiscard]] bool ReactiveOn() const;
-    bool EnsureResources(u32 width, u32 height, u32 out_width, u32 out_height, bool hdr);
-    void CreatePipelines();
-    /// Records the reactive mask pass; false when there is no snapshot this frame.
-    bool RecordReactive(vk::ImageView color_view);
-    void RecordTaa(vk::CommandBuffer cmdbuf, vk::ImageView color, vk::ImageView depth);
-    /// Sharpness above 1 for FSR 3/4 (their RCAS stops at 1): one more RCAS pass over the target
-    /// (output_image, or the 8-bit UI image with ldr) in General layout after the upscaler.
-    void ExtraSharpen(vk::CommandBuffer cmdbuf, vk::Image target, bool ldr, u32 w, u32 h);
 
     const Instance& instance;
     Scheduler& scheduler;
@@ -192,23 +166,16 @@ private:
 
     bool enabled = false;
     bool failed = false;
-    u64 trigger_hash = 0x9a9cf8a9;
     VideoCore::ImageId scene_color{};
     bool done_this_frame = false;
     u32 preset_file_frames = 0; ///< GOW3_PRESET_FILE polling
     int applied_output = -1;
-    bool snapshot_taken = false;
-    bool opaque_valid = false;
-    bool mask_ready = false;
     std::array<float, 2> jitter{};
     u32 jitter_index = 0;
     bool reset = true;
     u64 frame_id = 0;
     std::chrono::steady_clock::time_point last_frame{};
 
-    u32 width = 0, height = 0;             ///< render size
-    u32 out_width = 0, out_height = 0;     ///< output size of the context
-    bool context_hdr = true;
     u32 target_width = 1920, target_height = 1080; ///< output size of scaled presets
     u64 ui_trigger_vs = 0x34e8a281;
     VideoCore::ImageId ldr_target{};
@@ -261,38 +228,6 @@ private:
     bool composite_done = false;    ///< this frame's OnComposite ran: its UI draws follow
     HostPasses::FsrPass fsr1_pass;  ///< FSR 1 (EASU) at OnComposite without a temporal upscale
     bool fsr1_created = false;
-    FfxVkPortableUpscaleContext* context = nullptr;
-    bool resources_ready = false; ///< images below match width/height/out size
-    bool resources_taa = false;
-    VideoCore::UniqueImage motion_image;
-    VideoCore::UniqueImage output_image;
-    vk::UniqueImageView motion_view;
-    vk::UniqueImageView output_view;
-    VideoCore::UniqueImage opaque_image;   ///< scene color before the blended draws
-    VideoCore::UniqueImage reactive_image; ///< R8 reactive mask
-    vk::UniqueImageView opaque_view;
-    vk::UniqueImageView reactive_view;
-    vk::UniqueDescriptorSetLayout reactive_desc_layout;
-    vk::UniquePipelineLayout reactive_pipeline_layout;
-    vk::UniquePipeline reactive_pipeline;
-    vk::UniqueDescriptorSetLayout merge_desc_layout;
-    vk::UniquePipelineLayout merge_pipeline_layout;
-    vk::UniquePipeline merge_pipeline;
-    std::array<VideoCore::UniqueImage, 2> taa_history;
-    std::array<vk::UniqueImageView, 2> taa_history_views;
-    u32 taa_next = 0;
-    vk::UniqueSampler taa_sampler;
-    vk::UniqueDescriptorSetLayout taa_desc_layout;
-    vk::UniquePipelineLayout taa_pipeline_layout;
-    vk::UniquePipeline taa_pipeline;
-    vk::UniqueDescriptorSetLayout taa_sharpen_desc_layout;
-    vk::UniquePipelineLayout taa_sharpen_pipeline_layout;
-    vk::UniquePipeline taa_sharpen_pipeline;
-    vk::UniquePipeline taa_sharpen_ldr_pipeline;
-    // ExtraSharpen: a copy of the upscaled frame (RCAS reads neighbours) and the target views.
-    VideoCore::UniqueImage extra_sharpen_image;
-    vk::UniqueImageView extra_sharpen_view;
-    u32 extra_sharpen_width = 0, extra_sharpen_height = 0;
     vk::UniqueImageView ui_storage_view;
 };
 

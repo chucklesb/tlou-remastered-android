@@ -16,9 +16,8 @@
 
 namespace Gow3Settings {
 
-enum Upscaler : int { UpscalerOff = 0, UpscalerFsr3 = 1, UpscalerTaa = 2, UpscalerCount };
+enum Upscaler : int { UpscalerOff = 0, UpscalerCount };
 enum Preset : int { NativeAA = 0, Quality, Balanced, Performance, UltraPerformance, PresetCount };
-enum DebugView : int { DebugNone = 0, DebugReactive = 1, DebugMotion = 2, DebugViewCount };
 
 /// Live output resolutions: the upscaler's output and the UI host targets.
 inline constexpr int OutputWidths[] = {1280, 1920, 2560, 3840};
@@ -27,17 +26,10 @@ inline constexpr int OutputCount = 4;
 inline constexpr int OutputDefault = 1; ///< 1920x1080, the game's own size
 
 struct Values {
-    std::atomic<int> upscaler{UpscalerFsr3};
+    std::atomic<int> upscaler{UpscalerOff};
     std::atomic<int> preset{NativeAA};
-    std::atomic<bool> sharpen{true};
-    std::atomic<float> sharpness{0.3f};
     std::atomic<bool> jitter{true};
-    std::atomic<bool> reactive{false};
     std::atomic<bool> object_motion{true};
-    std::atomic<float> reactive_scale{1.0f};
-    std::atomic<float> reactive_threshold{0.2f};
-    std::atomic<float> reactive_max{0.9f};
-    std::atomic<int> debug_view{DebugNone};
     std::atomic<bool> show_fps{false};
     /// Performance overlay (gow3_perf_stats.h): items shown, font size and background opacity
     /// in percent, corner (0 top left, 1 top right, 2 bottom left, 3 bottom right), layout
@@ -89,9 +81,6 @@ struct Values {
     /// Live resolution and preset changes (run.sh): 0 off by default (startup patch, fastest
     /// on the Steam Deck and older GPUs), -1 auto (strong discrete GPUs), 1 on. On restart.
     std::atomic<int> live_resolution{0};
-    /// Set by the renderer: temporal anti-aliasing can run in this game (the camera from the
-    /// motion blur's velocity pass, in a game that has one).
-    std::atomic<bool> temporal_aa_available{false};
 
     /// Controls (gow3gpu.h Gow3Controls; the menu's Controls tab). The maps are guarded by
     /// ControlsMutex(); a change calls ControlsChanged() so the pad reapplies them.
@@ -116,7 +105,6 @@ struct Values {
 
     /// Startup settings for the explicit GOW3_RENDER_RES compatibility patch only.
     int startup_preset = NativeAA;
-    int startup_upscaler = UpscalerFsr3;
     bool startup_object_motion = true;
     int startup_output_res = OutputDefault;
     int startup_live_resolution = 0;
