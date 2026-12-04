@@ -3,13 +3,10 @@ __pycache__/
 user/
 *.mp4
 gow3.ini
-fsr4_shaders/
 pgo/
 *.png
 last_run.log
 dist/
-fsr4_411/
-tools/fsr4cap/*.exe
 perf.data
 # Local leftovers: patch backups, generated SPIR-V, analysis outputs, test saves and routes
 *.orig

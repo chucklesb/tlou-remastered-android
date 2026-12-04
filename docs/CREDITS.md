@@ -23,12 +23,6 @@ are included here.
 - The faster guest condition variables and the idle job worker patch's method come from
   BilalReloaded's
   [Uncharted: The Nathan Drake Collection port](https://github.com/bc160201983/Uncharted-The-Nathan-Drake-Collection-PC-port).
-- **NVIDIA DLSS:** the renderer's DLSS interface (`vk_dlss.cpp`, which reports DLSS as
-  unavailable on Android) comes from
-  [IFreemz/shadPS4-Bloodborne-DLSS-FSR](https://github.com/IFreemz/shadPS4-Bloodborne-DLSS-FSR).
-  NVIDIA, RTX and DLSS are trademarks of NVIDIA Corporation.
-- **AMD FSR 4:** the v07 INT8 model as built by [Q2RTX](https://github.com/FireBurn/Q2RTX) from
-  AMD's MIT-licensed FidelityFX SDK source.
 
 ## Third-party components
 

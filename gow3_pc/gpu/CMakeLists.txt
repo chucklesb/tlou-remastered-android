@@ -177,7 +177,7 @@ target_compile_definitions(gow3gpu PRIVATE BOOST_ASIO_STANDALONE NDEBUG)
 target_compile_options(gow3gpu PRIVATE -Wno-deprecated-declarations -Wno-missing-field-initializers)
 # Runtime symbols (runtime_memory_*, runtime_process_*) resolve against gow3-probe.
 target_link_options(gow3gpu PRIVATE -Wl,--allow-shlib-undefined)
-target_link_libraries(gow3gpu PRIVATE ffx-vulkan::portable ffx-vulkan::fsr4-v07-vulkan)
+target_link_libraries(gow3gpu PRIVATE ffx-vulkan::portable)
 if(NOT TARGET fmt::fmt-header-only)
     message(FATAL_ERROR "ARM64 build requires fmt::fmt-header-only (cross target/host ABI protection)")
 endif()
@@ -187,11 +187,9 @@ target_link_libraries(gow3gpu PUBLIC Vulkan::Headers ${TLOU_FMT_TARGET} Boost::h
 target_include_directories(gow3gpu PRIVATE third_party/xbyak)
 target_compile_definitions(gow3gpu PRIVATE VK_USE_PLATFORM_ANDROID_KHR GOW3_NO_SDL=1)
 target_include_directories(gow3gpu PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../tools/android/present)
-# FSR4's optional Vulkan backend still contains C API imports.
-# Bind those to Android's system Vulkan loader; the main TLOU renderer
-# retains its selected Vulkan ICD through vk_driver_loader.cpp.
-# FSR4 is intentionally not enabled for Android until its dispatch path
-# is converted to the selected driver.
+# The FFX library (ffx-vulkan::portable) calls the Vulkan C API directly; those imports bind
+# to Android's system Vulkan loader, while the main renderer keeps its selected Vulkan ICD
+# through vk_driver_loader.cpp.
 target_link_libraries(gow3gpu PRIVATE nativewindow android log dl vulkan)
 # The GPU shared object invokes HLE memory/thread/guest CPU APIs implemented
 # by gow3-probe and libgow3cpu.so. Android's NDK applies --no-undefined
