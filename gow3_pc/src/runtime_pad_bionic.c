@@ -1,16 +1,12 @@
-// Android PadBridge/FEX runtime.
-/* libScePad on SDL3 gamepads, with a keyboard fallback. SDL events are pumped
- * by the window thread (gpu/shim/window.cpp); here state is only sampled.
+/* libScePad on Android. The launcher's PadBridge (gamepads and the on-screen controls) writes the
+ * pad state to a file (GOW3_PAD_FILE, files/.../controller.state); this file reads it and hands it
+ * to the game as one PS4 controller, and publishes the pressed buttons to the overlay so the
+ * host-side dialogs (save list, text input) can be driven by the same pad.
  *
- * pad 文件注入、GOW3_ANDROID_INPUT 门控,以及让 overlay 对话框读到注入按键的 pad 快照,都移植
- * 自同谱系的 Bloodborne-Android(src/runtime_pad.c),改动时留意这份渊源。其中扳机解析和快照是
- * 本仓库新增的:Bloodborne 从不弹宿主侧的存档列表,因此它没有快照的消费者。
- *
- * Default keyboard layout (GOW3_KEY_MAP changes the buttons, see apply_button_map):
- *   WASD left stick, arrow keys right stick, Space Cross, LShift Circle,
- *   E Square, Q Triangle, 1 L1, 3 R1, R L2, F R2, Z L3, C R3,
- *   Enter Options, Tab left touchpad, Backspace right touchpad,
- *   IJKL d-pad (I up, K down, J left, L right). */
+ * The pad-file reading and the snapshot for the overlay dialogs come from Bloodborne-Android
+ * (src/runtime_pad.c), a port of the same lineage; keep that origin in mind when changing them.
+ * The trigger parsing and the snapshot's consumers are new here: Bloodborne never shows a
+ * host-side save list. */
 #define _GNU_SOURCE
 #include "runtime.h"
 #include "gpu/gow3gpu.h"
@@ -73,11 +69,7 @@ static void touch_click(PadData *d, int right) {
 }
 
 
-/* Button sources: a host button or key and the PS4 button it presses. The defaults below can be
- * changed per PS4 button with GOW3_PAD_MAP (gamepad) and GOW3_KEY_MAP (keyboard), e.g.
- * GOW3_KEY_MAP="cross=Q,square=Left Shift" or GOW3_PAD_MAP="cross=b,circle=a": comma-separated
- * <ps4 button>=<SDL key or gamepad button name>. A mapped PS4 button loses its default sources.
- * Sticks, triggers and the overlay shortcuts are not remapped. */
+/* PS4 button names, as the pad file writes them. */
 static const struct { const char *name; uint32_t ps; } ps_names[]={
     {"cross",BTN_CROSS}, {"circle",BTN_CIRCLE}, {"square",BTN_SQUARE}, {"triangle",BTN_TRIANGLE},
     {"l1",BTN_L1}, {"r1",BTN_R1}, {"l2",BTN_L2}, {"r2",BTN_R2}, {"l3",BTN_L3}, {"r3",BTN_R3},
@@ -92,7 +84,8 @@ static void sample_host(PadData *d) {
     d->timestamp=now_us();
 }
 
-/* GOW3_PAD_FILE=<file>: scripted input for automated runs. The file holds whitespace-separated
+/* GOW3_PAD_FILE=<file>: the pad state, written by the launcher's PadBridge (scripted runs can
+ * write it too). The file holds whitespace-separated
  * tokens, re-read when it changes: button names (cross circle square triangle l1 r1 l2 r2 l3 r3
  * options touchpad touchpad_left touchpad_right up down left right) are held while listed;
  * touchpad defaults to a left-side click; lx= ly= rx= ry= (0..255) override
@@ -114,7 +107,8 @@ static void read_inject(void) {
     FILE *f=fopen(path,"r");
     if (!f) return;
     static const char *sticks[]={"lx=","ly=","rx=","ry="};
-    /* Android 的 PadBridge 在扳机值大于 0 时跳过 l2/r2 token,只写 l2=/r2= 数值。 */
+    /* PadBridge leaves out the l2/r2 tokens while a trigger reads above 0 and writes only the
+     * l2=/r2= values. */
     static const char *triggers[]={"l2=","r2="};
     injected.buttons=0;
     injected.touch_side=-1;
@@ -155,10 +149,9 @@ static void read_inject(void) {
         memcpy(last_stick, injected.stick, sizeof(last_stick));
     }
 }
-/* GOW3_PAD_RECORD=<file>: F9 starts and stops recording the pad state (gamepad or keyboard) with
- * the time since F9; GOW3_PAD_REPLAY=<file> plays such a recording back, started by the token
- * "replay" in GOW3_PAD_FILE (scripted tests repeat a route the player ran once). Lines: ms buttons
- * lx ly rx ry l2 r2, written when the state changes. */
+/* GOW3_PAD_REPLAY=<file> plays back a recorded route, started by the token "replay" in the pad
+ * file (scripted tests repeat a route). Lines: ms buttons lx ly rx ry l2 r2, one per state change.
+ * Recording is not implemented on Android: record_sample does nothing. */
 typedef struct { uint32_t ms, buttons; uint8_t axes[4], l2, r2; } PadSample;
 static void record_sample(const PadData *d) { (void)d; }
 static PadSample *replay; static size_t replay_count, replay_next;
@@ -238,12 +231,12 @@ static void sample(PadData *d) {
     else if ((d->buttons & BTN_TOUCHPAD) && !d->touch_count) touch_click(d,0);
     if (injected.buttons & BTN_L2) d->l2=255;
     if (injected.buttons & BTN_R2) d->r2=255;
-    /* 二值 token 已被上面的 255 覆盖,数值解析填其余的模拟量。 */
+    /* The button tokens were already set to 255 above; the numeric values fill in the rest. */
     if (injected.trigger[0]>0 && d->l2<injected.trigger[0]) d->l2=(uint8_t)injected.trigger[0];
     if (injected.trigger[1]>0 && d->r2<injected.trigger[1]) d->r2=(uint8_t)injected.trigger[1];
-    /* 与 sample_host() 的物理手柄路径一致:模拟扳机越过阈值时同时置位数字按键位,
-     * 否则 GOW3_PAD_FILE 注入(Android 触屏手柄只写 l2=/r2= 数值、省略 token)的游戏
-     * 侧 PadData.buttons 里永远没有 BTN_L2/BTN_R2,游戏按数字位响应的动作无响应。 */
+    /* A trigger past the threshold also sets its digital bit. PadBridge writes only the l2=/r2=
+     * values while a trigger is pressed, and the game answers some actions on BTN_L2/BTN_R2
+     * alone, which would otherwise never be set. */
     if (d->l2>30) d->buttons|=BTN_L2;
     if (d->r2>30) d->buttons|=BTN_R2;
     uint8_t *axes[4]={&d->left_x,&d->left_y,&d->right_x,&d->right_y};
