@@ -9,9 +9,6 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <signal.h>
-#if defined(__x86_64__) && !defined(GUEST_CPU_TEST_FEX)
-#define GUEST_CPU_NATIVE 1
-#endif
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -71,7 +68,6 @@ int guest_cpu_hook(uintptr_t address, size_t size, GuestHook hook);
  * ret instruction. Switch is applied after the host callback completes.
  * These calls are not exposed on native x86-64 builds.
  */
-#ifndef GUEST_CPU_NATIVE
 typedef struct GuestFiberCpuState GuestFiberCpuState;
 GuestFiberCpuState* guest_cpu_fiber_create(void);
 void guest_cpu_fiber_save(GuestFiberCpuState* state);
@@ -81,7 +77,6 @@ void guest_cpu_fiber_entry(GuestFiberCpuState* state, uintptr_t entry, uintptr_t
 void guest_cpu_fiber_switch(GuestFiberCpuState* state, void (*release)(void*), void* previous);
 void guest_cpu_fiber_dispose(GuestFiberCpuState* state);
 uint64_t guest_cpu_fiber_frame_pointer(const GuestFiberCpuState* state);
-#endif
 
 /* The guest's time stamp counter (RDTSC) and its frequency in Hz. */
 uint64_t guest_cpu_tsc(void);

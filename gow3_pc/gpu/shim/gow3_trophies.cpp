@@ -9,9 +9,6 @@
 #include <cstring>
 #include <map>
 #include <mutex>
-#ifndef __ANDROID__
-#include <SDL3/SDL.h>
-#endif
 #include "gow3_overlay.h"
 
 namespace Gow3Trophies {
@@ -86,48 +83,7 @@ std::vector<int> Ids() {
 // Two soft bell notes, our own sound, on the default output (the runtime opened SDL audio).
 // GOW3_TROPHY_SOUND=0: none.
 void Chime() {
-#ifdef __ANDROID__
     return; // Android game audio is PCM/FIFO; never initialize SDL.
-#else
-    static const bool enabled = [] {
-        const char* env = std::getenv("GOW3_TROPHY_SOUND");
-        return !(env && env[0] == '0');
-    }();
-    if (!enabled || !SDL_WasInit(SDL_INIT_AUDIO)) {
-        return;
-    }
-    static SDL_AudioStream* stream = [] {
-        const SDL_AudioSpec spec{SDL_AUDIO_F32, 2, 48000};
-        SDL_AudioStream* s =
-            SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
-        if (s) {
-            SDL_ResumeAudioStreamDevice(s);
-        }
-        return s;
-    }();
-    if (!stream) {
-        return;
-    }
-    constexpr int Rate = 48000;
-    constexpr float Pi = 3.14159265f;
-    const int frames = Rate * 11 / 10;
-    std::vector<float> pcm(size_t(frames) * 2, 0.0f);
-    const struct {
-        float start, hz;
-    } notes[] = {{0.0f, 1318.5f}, {0.14f, 1975.5f}}; // E6, B6
-    for (const auto& note : notes) {
-        const int first = int(note.start * Rate);
-        for (int i = first; i < frames; ++i) {
-            const float t = float(i - first) / Rate;
-            const float envelope = std::min(t / 0.004f, 1.0f) * std::exp(-t / 0.22f);
-            const float v = 0.09f * envelope *
-                            (std::sin(2 * Pi * note.hz * t) + 0.25f * std::sin(4 * Pi * note.hz * t));
-            pcm[size_t(i) * 2] += v;
-            pcm[size_t(i) * 2 + 1] += v;
-        }
-    }
-    SDL_PutAudioStreamData(stream, pcm.data(), int(pcm.size() * sizeof(float)));
-#endif
 }
 
 } // namespace

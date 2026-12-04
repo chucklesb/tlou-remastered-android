@@ -309,10 +309,8 @@ static struct {
     int dir_count, has_new, choosing;
 } save_dialog;
 static char save_labels[256][200], save_icons[256][720];
-#if defined(__ANDROID__) || defined(GOW3_ANDROID_CHOICES_TEST)
 static unsigned char save_parameters[256][RUNTIME_SAVE_PARAM_SIZE];
 static char save_titles[256][129],save_subtitles[256][129],save_details[256][1025];
-#endif
 static void save_label(char *out, size_t size, const char *dir) {
     unsigned char param[RUNTIME_SAVE_PARAM_SIZE];
     if (runtime_savedata_param(USER_ID,dir,param)) { snprintf(out,size,"%s",dir); return; }
@@ -351,7 +349,6 @@ static ABI int32_t save_open(const unsigned char *p) {
     uint32_t type; memcpy(&type,p+56,4);
     const char *title=type==1 ? "Save game" : type==2 ? "Load game" : "Delete save";
     int choice_started=0;
-#if defined(__ANDROID__) || defined(GOW3_ANDROID_CHOICES_TEST)
     (void)labels;
     Gow3SaveChoiceEntry entries[256]={0};
     for(int index=0;index<n;++index) {
@@ -368,9 +365,6 @@ static ABI int32_t save_open(const unsigned char *p) {
         }
     }
     if(n)choice_started=gow3gpu_save_choice_begin(title,entries,n,0);
-#else
-    if(n)choice_started=gow3gpu_choice_begin(title,labels,icons,n,0);
-#endif
     if (!n || !choice_started) {
         printf("Runtime: SaveDataDialog list (%s): %s\n",title,n ? "no window, cancelled" : "no saves, cancelled");
         save_dialog.result=SAVE_RESULT_CANCELED;
@@ -404,9 +398,7 @@ static ABI int32_t save_status(void) {
     return dialog_status(2);
 }
 static void save_cancel_pending_choice(void) {
-#if defined(__ANDROID__) || defined(GOW3_ANDROID_CHOICES_TEST)
     if(save_dialog.choosing){gow3gpu_save_choice_cancel();save_dialog.choosing=0;save_dialog.result=SAVE_RESULT_CANCELED;}
-#endif
 }
 static ABI int32_t save_term(void) { int32_t r=dialog_term(2);if(!r)save_cancel_pending_choice();return r; }
 static ABI int32_t save_close(void) { int32_t r=dialog_close(2);if(!r)save_cancel_pending_choice();return r; }

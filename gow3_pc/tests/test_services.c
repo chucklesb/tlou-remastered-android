@@ -19,7 +19,6 @@ int runtime_savedata_param(int32_t user, const char *dir, void *param) {
     uint32_t user_param=42;int64_t date=1700000000;
     memcpy((unsigned char*)param+1280,&user_param,4);memcpy((unsigned char*)param+1288,&date,8);return 0;
 }
-#ifdef GOW3_ANDROID_CHOICES_TEST
 static int save_choice_cancels;
 void gow3gpu_save_choice_cancel(void){++save_choice_cancels;}
 int gow3gpu_save_choice_begin(const char *title,const Gow3SaveChoiceEntry *entries,int count,int focus) {
@@ -31,7 +30,6 @@ int gow3gpu_save_choice_begin(const char *title,const Gow3SaveChoiceEntry *entri
     assert(entries[1].modified_time==1700000000 && entries[1].user_param==42);
     return 1;
 }
-#endif
 int runtime_savedata_icon(int32_t user, const char *dir, char *out, size_t size) { (void)user; (void)dir; (void)out; (void)size; return -1; }
 static int trophy_lists_shown, trophies_shown, trophy_last_shown=-1;
 void gow3gpu_trophy_list(const char *pack, int list, const uint32_t earned[4]) { (void)pack; (void)list; (void)earned; ++trophy_lists_shown; }
@@ -101,10 +99,8 @@ int main(void) {
     choice_next=-2;
     assert(save_status()==DIALOG_FINISHED && save_result(out)==0);
     memcpy(&value,out+4,4); assert(value==SAVE_RESULT_CANCELED);
-#ifdef GOW3_ANDROID_CHOICES_TEST
     assert(save_open(list)==0 && save_close()==0 && save_status()==DIALOG_FINISHED);
     assert(save_result(out)==0);memcpy(&value,out+4,4);assert(value==SAVE_RESULT_CANCELED && save_choice_cancels==1);
-#endif
     assert(save_term()==0);
 
     /* PlayGo: installed, full speed, progress never divides by zero. */

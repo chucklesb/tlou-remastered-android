@@ -3,7 +3,6 @@
 // messages and the buffers' hand-over; the Vulkan side is shadps4/video_core/renderer_vulkan/
 // vk_swapchain_ahb.cpp. Wire format: tools/android/present/gow3_present_proto.h.
 #pragma once
-#ifdef __ANDROID__
 #include <mutex>
 #include "common/types.h"
 
@@ -68,4 +67,3 @@ private:
 };
 
 } // namespace Gow3Present
-#endif

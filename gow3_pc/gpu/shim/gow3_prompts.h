@@ -26,7 +26,7 @@ std::shared_ptr<const Texels> Replacement(VAddr address, u32 guest_size, u32 mip
 
 } // namespace Gow3Prompts
 
-// Pad side (runtime_pad.c): the labels per PS4 button (GOW3_PROMPT_* in gow3gpu.h) of set 0 (keys
+// Pad side (nothing calls it on Android at present): the labels per PS4 button (GOW3_PROMPT_* in gow3gpu.h) of set 0 (keys
 // and mouse buttons) or 1 (other controllers), and the device whose icons show.
 extern "C" void gow3gpu_prompts_set_labels(int set, const char* const* labels, int count);
 extern "C" void gow3gpu_prompts_set_device(int device);

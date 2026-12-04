@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 root=Path(__file__).resolve().parents[1]
-source=(root/'gpu/shim/gow3_overlay.cpp').read_text().split('#else // !__ANDROID__')[0]
+source=(root/'gpu/shim/gow3_overlay.cpp').read_text()
 source=source.replace('#include "gow3_overlay.h"','')
 prefix=r'''
 #include <cstdint>
@@ -23,7 +23,6 @@ struct SDL_Window{};union SDL_Event{};
 #define __ANDROID__ 1
 '''
 suffix=r'''
-#endif
 static uint64_t request_id(const std::string& dir) {
  unsigned char header[16]{};std::ifstream in(dir+"/choice.request",std::ios::binary);in.read(reinterpret_cast<char*>(header),16);
  assert(in.gcount()==16 && std::memcmp(header,"TLCHOIC2",8)==0);return AndroidChoice::Get64(header+8);

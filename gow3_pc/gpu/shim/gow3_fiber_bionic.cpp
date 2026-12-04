@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // libSceFiber for TLOU on Android ARM64: x86-64 execution state is transferred by
 // the embedded FEXCore dispatcher at the boundary of the guest->host callback.
-// The PC implementation remains in gow3_fiber.cpp and gow3_fiber_context.cpp.
-#ifdef __ANDROID__
 #include "gow3_fiber.h"
 #include "gow3_fiber_error.h"
 #include "../../src/guest_cpu.h"
@@ -309,4 +307,3 @@ extern "C" uintptr_t runtime_fiber_resolve(const char* name) {
     if (!std::strcmp(name,"0dy4JtMUcMQ#libSceFiber")) return (uintptr_t)sceFiberGetThreadFramePointerAddress;
     return 0;
 }
-#endif // __ANDROID__

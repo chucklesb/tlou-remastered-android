@@ -19,7 +19,6 @@ struct WindowSystemInfo {
     WindowSystemType type = WindowSystemType::Headless;
 };
 
-#ifdef __ANDROID__
 class WindowSDL {
 public:
     WindowSDL(s32 width, s32 height, const char* title);
@@ -34,37 +33,5 @@ private:
     std::atomic<s32> width, height;
     WindowSystemInfo window_info{};
 };
-#else
-class WindowSDL {
-public:
-    WindowSDL(s32 width, s32 height, const char* title);
-    ~WindowSDL();
-    s32 GetWidth() const { return width.load(std::memory_order_relaxed); }
-    s32 GetHeight() const { return height.load(std::memory_order_relaxed); }
-    SDL_Window* GetSDLWindow() const { return window; }
-    WindowSystemInfo GetWindowInfo() const { return window_info; }
-    bool IsOpen() const { return is_open.load(std::memory_order_relaxed); }
-    /// Processes pending window events. Returns false once the user closed the window.
-    bool PollEvents();
-    /// Keyboard text entry for the system IME dialog; typed text shows in the title bar.
-    void BeginTextInput(const std::string& initial, const std::string& prompt);
-    /// 0 while typing, 1 confirmed (Enter), 2 cancelled (Escape); text is UTF-8.
-    int PollTextInput(std::string& text);
-
-private:
-    std::atomic<s32> width, height;
-    std::atomic<bool> is_open{true};
-    std::mutex text_mutex;
-    bool text_requested{}, text_active{};
-    int display_mode = -1; ///< applied Gow3Settings display mode (window thread)
-    int windowed_width = 0, windowed_height = 0; ///< the windowed size: 16:9 inside the desktop
-    void ApplyDisplayMode(int mode);
-    int text_state{};
-    std::string text, text_prompt, base_title;
-    void UpdateTextTitle();
-    SDL_Window* window{};
-    WindowSystemInfo window_info{};
-};
-#endif
 
 } // namespace Frontend

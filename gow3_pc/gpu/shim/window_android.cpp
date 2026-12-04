@@ -1,6 +1,5 @@
 // Adapted from Bloodborne-Android 2e472653.
 // gow3: the "window" of the Bionic game process: no SDL, no surface. See sdl_window.h.
-#ifdef __ANDROID__
 #include <cstdio>
 #include <cstdlib>
 #include "sdl_window.h"
@@ -49,4 +48,3 @@ int WindowSDL::PollTextInput(std::string&) {
 }
 
 } // namespace Frontend
-#endif

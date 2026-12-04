@@ -5,7 +5,7 @@ test_dir=$(mktemp -d)
 trap 'rm -rf "$test_dir"' EXIT
 python3 gow3_pc/tests/test_draw_workers.py
 python3 gow3_pc/tests/test_android_save_choice.py
-cc -std=c11 -O2 -Wall -Wextra -Werror -pthread -DGOW3_ANDROID_CHOICES_TEST \
+cc -std=c11 -O2 -Wall -Wextra -Werror -pthread \
   -I gow3_pc -I gow3_pc/src gow3_pc/tests/test_services.c -lm -o "$test_dir/android-save-services"
 "$test_dir/android-save-services"
 # Exercise real AppContent dispatch, including regional nonzero service labels.
@@ -18,7 +18,7 @@ if "$test_dir/content" --missing; then
 else
   test "$?" -eq 21
 fi
-for contract in tsc_clock fex_clock services; do
+for contract in fex_clock; do
   cc -std=c11 -O2 -Wall -Wextra -Werror -pthread -I gow3_pc -I gow3_pc/src \
     "gow3_pc/tests/test_${contract}.c" -lm -o "$test_dir/$contract"
   "$test_dir/$contract"

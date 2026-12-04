@@ -1,6 +1,5 @@
 // Adapted from Bloodborne-Android 2e472653; Android presentation infrastructure.
 // gow3: see gow3_present_client.h.
-#ifdef __ANDROID__
 #include "gow3_present_client.h"
 
 #include <android/hardware_buffer.h>
@@ -268,4 +267,3 @@ void Client::Disconnect() {
 }
 
 } // namespace Gow3Present
-#endif

@@ -1,5 +1,4 @@
 // Adapted from Bloodborne-Android 2e472653: PCM mixing to app-side FIFO.
-#ifdef __ANDROID__
 /* libSceAudioOut on SDL3 audio streams. sceAudioOutOutput returns once per
  * buffer period on a steady clock, like PS4 hardware: FMOD's output thread
  * reads 256-frame slots out of its mixer's 512-frame ring, and returning in
@@ -22,9 +21,6 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
-#ifndef GOW3_NO_SDL
-#include <SDL3/SDL.h>
-#endif
 
 #define PORTS 25
 #define ERR_NOT_OPENED ((int32_t)0x80260001)
@@ -43,11 +39,7 @@
 typedef struct {
     int used, type, channels, is_float, frames, sample_bytes, std_layout;
     int32_t volume[8];
-#ifndef GOW3_NO_SDL
-    SDL_AudioStream *stream;
-#else
     unsigned char *ring; size_t ring_cap, ring_head, ring_len; pthread_mutex_t ring_lock;
-#endif
     int sink;                       /* the port feeds the audio backend */
     uint64_t next_deadline_ns; /* next return of sceAudioOutOutput */
     int64_t adjust_ns; int window_min, window_count; /* queue level control */
@@ -71,36 +63,6 @@ static void sleep_until(uint64_t deadline) {
     struct timespec t={(time_t)(deadline/1000000000u),(long)(deadline%1000000000u)};
     while (clock_nanosleep(CLOCK_MONOTONIC,TIMER_ABSTIME,&t,NULL)) {}
 }
-#ifndef GOW3_NO_SDL
-static int audio_backend(void) {
-    if (sdl_ready<0) {
-        const char *mode=getenv("GOW3_AUDIO");
-        sdl_ready = (!mode || strcmp(mode,"none")) && SDL_InitSubSystem(SDL_INIT_AUDIO);
-        printf("Runtime: audio backend %s\n", sdl_ready ? SDL_GetCurrentAudioDriver() : "timer (silent)");
-        /* SDL's disk driver (the Android app plays its file, a FIFO): the first device opened sets
-         * the output format, so a fixed s16 stereo 48 kHz device is opened first and kept; the
-         * game's ports join it and SDL converts and mixes them into it. */
-        const char *driver=sdl_ready ? SDL_GetCurrentAudioDriver() : NULL;
-        if (driver && !strcmp(driver,"disk")) {
-            const SDL_AudioSpec spec={SDL_AUDIO_S16,2,48000};
-            if (!SDL_OpenAudioDevice(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&spec))
-                fprintf(stderr,"Runtime: disk audio device failed (%s)\n",SDL_GetError());
-            else printf("Runtime: audio output s16 stereo 48 kHz to %s\n",getenv("SDL_AUDIO_DISK_OUTPUT_FILE") ? getenv("SDL_AUDIO_DISK_OUTPUT_FILE") : "sdlaudio.raw");
-        }
-    }
-    return sdl_ready;
-}
-static int sink_open(Port *p) {
-    SDL_AudioSpec spec={p->is_float ? SDL_AUDIO_F32 : SDL_AUDIO_S16, p->channels, 48000};
-    p->stream=SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK,&spec,NULL,NULL);
-    if (p->stream) SDL_ResumeAudioStreamDevice(p->stream);
-    else fprintf(stderr,"Runtime: SDL audio stream failed (%s); the port uses the timer sink\n",SDL_GetError());
-    return p->stream!=NULL;
-}
-static void sink_close(Port *p) { if (p->stream) SDL_DestroyAudioStream(p->stream); p->stream=NULL; }
-static int sink_queued(Port *p) { return SDL_GetAudioStreamQueued(p->stream); }
-static void sink_put(Port *p, const void *data, int bytes) { SDL_PutAudioStreamData(p->stream,data,bytes); }
-#else
 #define MIX_FRAMES 512
 static int fifo_fd=-1;
 static int audio_backend(void) {
@@ -195,7 +157,6 @@ static void sink_put(Port *p, const void *data, int bytes) {
     }
     pthread_mutex_unlock(&p->ring_lock);
 }
-#endif
 static int port_range(int type, int *first, int *last) {
     switch (type) {
     case 0: *first=0; *last=7; return 1;      /* main */
@@ -398,4 +359,3 @@ static const RuntimeExport exports[]={
 uintptr_t runtime_audio_resolve(const char *name) { return RUNTIME_LOOKUP(exports,name); }
 void runtime_audio_report(void) { printf("Runtime: audio ports opened=%zu, buffers output=%zu\n",ports_opened,buffers_out); }
 
-#endif

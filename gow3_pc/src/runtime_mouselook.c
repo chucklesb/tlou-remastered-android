@@ -1,7 +1,7 @@
 /* Mouse look handlers (see runtime_mouselook.h): hooks in the game's camera input function that
  * turn the camera by the mouse movement since the last frame, on the game's thread, once per
  * frame. The Last of Us Remastered's camera input function is not located yet, so there are no
- * sites: the loader installs nothing and the mouse acts as the right stick (runtime_pad.c). A
+ * sites: the loader installs nothing. A
  * site's handler runs in the game's job fibers (64 KiB stacks): keep its frame small. */
 #include "runtime_mouselook.h"
 #include <stdlib.h>

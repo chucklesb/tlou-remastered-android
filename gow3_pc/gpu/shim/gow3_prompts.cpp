@@ -3,12 +3,12 @@
 // 512x512 atlas (or its colour and alpha in two textures). While the player uses the keyboard and
 // mouse, or a controller that is not a PlayStation one, the texture cache uploads a redrawn atlas
 // instead: key caps and mice for the bound keys and mouse buttons, or Xbox-style buttons (A B X Y,
-// LB RB, LT RT...) for the controller's, drawn here in the same cells from the labels runtime_pad.c
+// LB RB, LT RT...) for the controller's, drawn here in the same cells from the labels the pad
 // passes; the guest data stays as it is. The prompts drawn in the world ("Triangle -> chest") are
 // separate BC1 pictures of the buttons, stored upside down: the round face buttons, the shoulder
 // buttons and the d-pad are recognised by the hash of their first mip and redrawn the same way,
 // the bound key in place of the PlayStation symbol (re-encoded to BC1 here). A device switch
-// invalidates them, and they upload again at their next use. runtime_pad.c picks the device
+// invalidates them, and they upload again at their next use. The pad picks the device
 // (GOW3_PROMPTS); GOW3_PROMPTS_LOG=1 logs the hash of each candidate upload: The Last of Us
 // Remastered's atlas and pictures are still to be added to known_textures that way.
 
@@ -38,7 +38,6 @@
 #define STBTT_STATIC
 #include "imstb_truetype.h"
 
-#ifdef __ANDROID__
 // The Android overlay is headless, but prompt-atlas generation still needs
 // the original DejaVu font. Embed the exact source asset once on ARM64.
 asm(".section .rodata\n"
@@ -51,7 +50,6 @@ asm(".section .rodata\n"
     ".global gow3_font_ttf_end\n"
     "gow3_font_ttf_end:\n"
     ".previous\n");
-#endif
 extern "C" const unsigned char gow3_font_ttf[]; // gow3_overlay.cpp: DejaVu Sans
 
 namespace Gow3Prompts {

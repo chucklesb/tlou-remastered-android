@@ -5,9 +5,7 @@
 #define _GNU_SOURCE
 #include "runtime.h"
 #include "guest_cpu.h"
-#ifdef __ANDROID__
 #include "android_cpu_policy.h"
-#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,18 +50,10 @@ typedef struct GuestThread {
 static pthread_mutex_t lock=PTHREAD_MUTEX_INITIALIZER;
 static ThreadAttr *attributes;
 static void *thread_object_alloc(size_t bytes) {
-#ifdef __ANDROID__
     return runtime_low_map(bytes,PROT_READ|PROT_WRITE);
-#else
-    return calloc(1,bytes);
-#endif
 }
 static void thread_object_free_attr(void *p) {
-#ifdef __ANDROID__
     munmap(p,16384); /* low_map rounds small objects to PS4's 16 KiB page */
-#else
-    free(p);
-#endif
 }
 static GuestThread *threads;
 static _Thread_local GuestThread *current;
@@ -77,11 +67,7 @@ void runtime_set_main_tls(const void *data,uint64_t filesz,uint64_t memsz,uint64
 }
 static uint64_t tls_offset(void) { return (tls_memsz+tls_align-1)&~(tls_align-1); }
 static void set_gs(void *base) { guest_cpu_set_gs(base); }
-#ifdef __ANDROID__
 #define tls_block_alloc(size) runtime_low_map(size,PROT_READ|PROT_WRITE)
-#else
-#define tls_block_alloc(size) aligned_alloc(64,size)
-#endif
 /* Build TCB/static TLS for the calling host thread and point GS at it. */
 static void attach(GuestThread *t) {
     uint64_t offset=tls_offset();
@@ -248,9 +234,7 @@ static void set_host_name(const char *name) {
 #define exit_longjmp(t) longjmp((t)->exit_jump,1)
 static void *host_start(void *p) {
     GuestThread *t=p;
-#ifdef __ANDROID__
     tlou_cpu_policy_apply(NULL,0);
-#endif
     attach(t);
     set_host_name(t->name);
     if (t->guest_stack) guest_cpu_thread_stack(t->guest_stack+t->guest_stack_size,t->guest_stack_size);
@@ -262,14 +246,11 @@ static void *host_start(void *p) {
     // The Android port previously kept every 64 KiB DCLoader guest stack
     // mapped for the lifetime of the process; transitions create hundreds.
     guest_cpu_thread_end();
-#if defined(__ANDROID__) && !defined(GUEST_CPU_NATIVE)
     if (t->guest_stack) {
         munmap(t->guest_stack, t->guest_stack_size);
         t->guest_stack = NULL;
         t->guest_stack_size = 0;
     }
-#endif
-#ifdef __ANDROID__
     // The guest TLS belongs to this completed thread and its key destructors
     // have already run. Do not retain a stale FEX TCB mapping per DCLoader.
     if (t->tls_block) {
@@ -280,7 +261,6 @@ static void *host_start(void *p) {
         t->tls_block = NULL;
         t->tcb = NULL;
     }
-#endif
     pthread_mutex_lock(&lock); t->finished=1; ++exited; pthread_mutex_unlock(&lock);
     return t->result;
 }
@@ -298,7 +278,6 @@ static int32_t create(GuestThread **out,ThreadAttr **attr_slot,GuestEntry entry,
     uint64_t stack=t->attr.stack<MIN_STACK ? MIN_STACK : t->attr.stack;
     /* Stacks below 1 TiB as on PS4; guest code may pack stack addresses. */
     size_t stack_bytes=(size_t)stack+STACK_MARGIN;
-#if   defined(__ANDROID__)
     // Bionic owns and reclaims the host pthread stack. Only the guest x86
     // stack must be low-VA; FEX already allocates it separately below.
     // pthread_attr_setstack with runtime_low_map permanently leaked a
@@ -307,16 +286,9 @@ static int32_t create(GuestThread **out,ThreadAttr **attr_slot,GuestEntry entry,
         fprintf(stderr,"STOP: invalid Android pthread stack size %zu\n",stack_bytes);
         exit(21);
     }
-#else
-    void *stack_memory=runtime_low_map(stack_bytes,PROT_READ|PROT_WRITE);
-    if (stack_memory) pthread_attr_setstack(&host,stack_memory,stack_bytes);
-    else pthread_attr_setstacksize(&host,stack_bytes);
-#endif
-#ifndef GUEST_CPU_NATIVE
     t->guest_stack=runtime_low_map((size_t)stack,PROT_READ|PROT_WRITE);
     if (!t->guest_stack) { fputs("STOP: cannot allocate guest thread stack\n",stderr); exit(21); }
     t->guest_stack_size=(size_t)stack;
-#endif
     publish(t);
     /* Publish the handle before the thread can run and inspect itself. */
     *out=t;

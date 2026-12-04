@@ -179,11 +179,7 @@ Gow3VkGetInstanceProcAddr OpenHal(void* hmi, const char* driver) {
 // the app's default namespace cannot resolve this dependency. Never bundle an
 // invented mapper ABI or pretend the requested proprietary version was loaded.
 Gow3VkGetInstanceProcAddr LoadSystemVulkan() {
-#ifdef __ANDROID__
     static const char* const names[] = {"libvulkan.so"};
-#else
-    static const char* const names[] = {"libvulkan.so.1", "libvulkan.so"};
-#endif
     for (const char* name : names) {
         if (void* lib = dlopen(name, RTLD_NOW | RTLD_LOCAL)) {
             if (void* gipa = dlsym(lib, "vkGetInstanceProcAddr")) {
@@ -214,7 +210,6 @@ Gow3VkGetInstanceProcAddr Load() {
     if (!driver || !*driver) {
         return LoadSystemVulkan();
     }
-#ifdef __ANDROID__
     if (IsExternalVendorVulkan(driver)) {
         // Use the stock Vulkan loader in an isolated namespace, with the
         // imported ICD in a child of Android's actual vendor namespace.
@@ -246,7 +241,6 @@ Gow3VkGetInstanceProcAddr Load() {
         std::fprintf(stderr,"Vulkan: imported Qualcomm isolated loader for %s (%s)\n",driver,gipa?"ready":"no GIPA");
         return gipa;
     }
-#endif
     void* lib = dlopen(driver, RTLD_NOW | RTLD_LOCAL);
     if (!lib) {
         const char* error = dlerror();

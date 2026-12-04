@@ -8,9 +8,7 @@
 #include "runtime.h"
 #include "guest_cpu.h"
 #include "cpu_check.h"
-#ifdef __ANDROID__
 #include "android_cpu_policy.h"
-#endif
 #include "orb_hook.h"
 #include "cheat_hook.h"
 #include "actor_hook.h"
@@ -28,11 +26,7 @@
 #include <ucontext.h>
 #include <fcntl.h>
 #include <dlfcn.h>
-#ifdef __ANDROID__
 #include <sys/prctl.h>
-#else
-#include <execinfo.h>
-#endif
 #include <sys/syscall.h>
 #include <sys/uio.h>
 #include "crash_guest_dump.h"
@@ -96,14 +90,6 @@ static ABI __attribute__((noreturn)) void unresolved(uint32_t id, uintptr_t argu
     fflush(NULL);
     _exit(20); /* no destructors: GPU, audio and guest threads are still running */
 }
-#if defined(GUEST_CPU_NATIVE)
-/* enter_on_stack(entry, arg0, arg1, stack_top): call entry(arg0,arg1) on a new stack. */
-void enter_on_stack(void *entry, void *arg0, void *arg1, void *top);
-__asm__(".text\n.globl enter_on_stack\nenter_on_stack:\n"
-        " push %rbp\n mov %rsp,%rbp\n and $-16,%rcx\n mov %rcx,%rsp\n"
-        " mov %rdi,%rax\n mov %rsi,%rdi\n mov %rdx,%rsi\n call *%rax\n"
-        " mov %rbp,%rsp\n pop %rbp\n ret\n");
-#endif
 static ABI void guest_exit(void) { puts("Runtime: process finalizer callback reached"); }
 static void fault(int sig, siginfo_t *info, void *context) {
     /* FEX JIT faults are handled before PS4 GPU page tracking. */
@@ -137,25 +123,10 @@ static void fault(int sig, siginfo_t *info, void *context) {
     else
         snprintf(line, sizeof(line), "Fault (signal %d) at RIP %p, address %p\n", sig, (void *)rip, info->si_addr);
     { ssize_t written_=write(2, line, strlen(line)); (void)written_; }
-#ifdef __ANDROID__
     /* Never unwind through a FEX JIT frame from a fatal signal. The Android
      * unwinder/allocator can block or fault again before _exit. Registers and
      * bounded guest frame reads do not acquire renderer/allocator locks. */
     if (guest) dump_guest_fault_regs(2,&regs,(uintptr_t)image);
-#else
-    if (gpu_enabled) gow3gpu_dump_guest_writes(context);
-    /* Host call chain (frames with unwind info; guest frames end it). */
-    void *frames[32];
-    int depth = backtrace(frames, 32);
-    for (int i = 2; i < depth; ++i) {
-        if (dladdr(frames[i], &where) && where.dli_fname)
-            snprintf(line, sizeof(line), "  #%d %s+0x%lx (%s)\n", i, where.dli_fname,
-                     (unsigned long)((uintptr_t)frames[i] - (uintptr_t)where.dli_fbase), where.dli_sname ? where.dli_sname : "?");
-        else
-            snprintf(line, sizeof(line), "  #%d %p\n", i, frames[i]);
-        ssize_t written_=write(2, line, strlen(line)); (void)written_;
-    }
-#endif
     _exit(128 + sig);
 }
 /* Watchdog: dump RIP and the rbp frame chain of every thread (guest offsets
@@ -247,223 +218,6 @@ extern void gow3_stat_multipliers_status(int damage, int orb_pickup);
 
 /* The hooks below find their sites by signature (src/signature.h), so they work in any region
  * and version of the game whose code matches; a site that is not found leaves its feature off. */
-#if defined(GUEST_CPU_NATIVE)
-static void install_cheats(Segment *segments, uint64_t count, uint64_t size) {
-    const char *names[] = {"health", "magic", "item meter", "Rage of Sparta", "red orbs",
-                           "Very Hard unlock", "infinite double jumps"};
-    uint64_t at[GOW3_CHEAT_HOOK_COUNT];
-    for (unsigned i = 0; i < GOW3_CHEAT_HOOK_COUNT; ++i)
-        at[i] = gow3_signature_find(image, size, &gow3_cheat_hooks[i].site);
-    for (unsigned id = 0; id < GOW3_CHEAT_COUNT; ++id) {
-        int valid = 1;
-        for (unsigned i = 0; i < GOW3_CHEAT_HOOK_COUNT; ++i) {
-            const Gow3CheatHook *hook = &gow3_cheat_hooks[i];
-            if (hook->id != id) continue;
-            if (at[i] == UINT64_MAX || !mapped(segments, count, at[i], hook->length) ||
-                !gow3_cheat_signature_match(hook, image + at[i], size - at[i])) valid = 0;
-        }
-        if (!valid) {
-            printf("Cheats: %s unavailable (code not found in this eboot.bin)\n", names[id]);
-            continue;
-        }
-        unsigned char *stubs = allocate(page_size);
-        int32_t relative[GOW3_CHEAT_HOOK_COUNT] = {0};
-        for (unsigned i = 0; i < GOW3_CHEAT_HOOK_COUNT; ++i) {
-            const Gow3CheatHook *hook = &gow3_cheat_hooks[i];
-            if (hook->id != id) continue;
-            unsigned char *stub = stubs + i * 256;
-            int64_t delta = (int64_t)(uintptr_t)stub - (int64_t)(uintptr_t)(image + at[i] + 5);
-            if (delta < INT32_MIN || delta > INT32_MAX) { valid = 0; break; }
-            relative[i] = (int32_t)delta;
-            gow3_cheat_build_stub(stub, hook, gow3_cheat_flag(id),
-                                 (uintptr_t)(image + at[i] + hook->length));
-        }
-        if (!valid) {
-            printf("Cheats: %s unavailable (hook outside relative-jump range)\n", names[id]);
-            continue;
-        }
-        protect(stubs, page_size, 5);
-        for (unsigned i = 0; i < GOW3_CHEAT_HOOK_COUNT; ++i) {
-            const Gow3CheatHook *hook = &gow3_cheat_hooks[i];
-            if (hook->id != id) continue;
-            image[at[i]] = 0xe9;
-            memcpy(image + at[i] + 1, &relative[i], 4);
-            memset(image + at[i] + 5, 0x90, hook->length - 5);
-        }
-        gow3_cheat_status(id);
-        printf("Cheats: %s ready (live toggle, initially disabled unless saved)\n", names[id]);
-    }
-}
-
-/* Damage hook for the enemy health bar (src/actor_hook.h). Always
- * installed when the code matches: it only records values; the overlay decides what to show. */
-static void install_actor_watch(Segment *segments, uint64_t count, uint64_t size) {
-    const uint64_t at = gow3_signature_find(image, size, &gow3_actor_site);
-    if (at == UINT64_MAX || !mapped(segments, count, at, GOW3_ACTOR_HOOK_LENGTH) ||
-        !gow3_actor_signature_match(image + at, size - at)) {
-        printf("Health display: unavailable (code not found in this eboot.bin)\n");
-        return;
-    }
-    unsigned char *stub = allocate(page_size);
-    const int64_t delta = (int64_t)(uintptr_t)stub - (int64_t)(uintptr_t)(image + at + 5);
-    if (delta < INT32_MIN || delta > INT32_MAX) {
-        printf("Health display: unavailable (hook outside relative-jump range)\n");
-        return;
-    }
-    gow3_actor_build_stub(stub, gow3_actor_slots_address(), (uintptr_t)(image + at + GOW3_ACTOR_HOOK_LENGTH));
-    protect(stub, page_size, 5);
-    const int32_t relative = (int32_t)delta;
-    image[at] = 0xe9;
-    memcpy(image + at + 1, &relative, 4);
-    memset(image + at + 5, 0x90, GOW3_ACTOR_HOOK_LENGTH - 5);
-    gow3_actor_status(1);
-    printf("Health display: damage hook ready (enemy health bar in the menu)\n");
-}
-
-static void install_orb_multiplier(Segment *segments, uint64_t count, uint64_t size) {
-    uint64_t calls[3];
-    const uint64_t setter_at = gow3_orb_find(image, size, calls);
-    if (setter_at == UINT64_MAX) {
-        printf("Red orbs: multiplier unavailable (code not found in this eboot.bin)\n");
-        return;
-    }
-    for (unsigned i = 0; i < 3; ++i) {
-        if (!mapped(segments, count, calls[i], 5)) return;
-    }
-    /* SysV call sites: preserve the receiver across the helper, then tail-call the original
-     * setter. Its cap and upgrade notifications remain in the game's own code. */
-    unsigned char *stub = allocate(page_size);
-    uintptr_t helper = (uintptr_t)gow3_orbs_gain, setter = (uintptr_t)(image + setter_at);
-    unsigned char code[26];
-    gow3_orb_build_stub(code, helper, setter);
-    int32_t displacements[3];
-    for (unsigned i = 0; i < 3; ++i) {
-        int64_t delta = (int64_t)(uintptr_t)stub - (int64_t)(uintptr_t)(image + calls[i] + 5);
-        if (delta < INT32_MIN || delta > INT32_MAX) {
-            printf("Red orbs: multiplier unavailable (hook outside relative-call range)\n");
-            return;
-        }
-        displacements[i] = (int32_t)delta;
-    }
-    memcpy(stub, code, sizeof(code));
-    protect(stub, page_size, 5);
-    for (unsigned i = 0; i < 3; ++i)
-        memcpy(image + calls[i] + 1, &displacements[i], 4);
-    gow3_orbs_status(1);
-    printf("Red orbs: live multiplier ready (3 validated gain paths, 0.1x to 100x)\n");
-}
-/* Writes a jump from image+at to `stub`; the rest of the replaced bytes become nops (the stub
- * replays them). 0 when the stub is out of relative-jump range. */
-static int install_jump(uint64_t at, unsigned length, unsigned char *stub) {
-    const int64_t delta = (int64_t)(uintptr_t)stub - (int64_t)(uintptr_t)(image + at + 5);
-    if (delta < INT32_MIN || delta > INT32_MAX) return 0;
-    const int32_t relative = (int32_t)delta;
-    image[at] = 0xe9;
-    memcpy(image + at + 1, &relative, 4);
-    memset(image + at + 5, 0x90, length - 5);
-    return 1;
-}
-
-/* A page for hook stubs within relative-jump range of the image (the image sits below 2 GiB with
- * --low-image; a page anywhere may be out of range). */
-static unsigned char *allocate_near_image(uint64_t size) {
-    (void)size;
-    return allocate(page_size);
-}
-/* Mouse look stub (src/runtime_mouselook.h): saves rax, rcx, rdx, rsi, rdi, r8-r11 and xmm0-7
- * (the entry's argument and scratch registers; rsp stays 16-byte aligned at the call), calls the
- * handler with rdi/rsi/rdx unchanged, stores a non-NULL result over the saved rdx, restores them,
- * replays the replaced bytes and jumps back. */
-static unsigned build_mouse_look_stub(unsigned char *p, const MouseLookSite *site, uintptr_t resume) {
-    static const unsigned char save[] = {
-        0x50, 0x51, 0x52, 0x56, 0x57, 0x41, 0x50, 0x41, 0x51, 0x41, 0x52, 0x41, 0x53,
-        0x48, 0x81, 0xec, 0x80, 0x00, 0x00, 0x00,
-        0xf3, 0x0f, 0x7f, 0x04, 0x24,       0xf3, 0x0f, 0x7f, 0x4c, 0x24, 0x10,
-        0xf3, 0x0f, 0x7f, 0x54, 0x24, 0x20, 0xf3, 0x0f, 0x7f, 0x5c, 0x24, 0x30,
-        0xf3, 0x0f, 0x7f, 0x64, 0x24, 0x40, 0xf3, 0x0f, 0x7f, 0x6c, 0x24, 0x50,
-        0xf3, 0x0f, 0x7f, 0x74, 0x24, 0x60, 0xf3, 0x0f, 0x7f, 0x7c, 0x24, 0x70,
-    };
-    static const unsigned char restore[] = {
-        0xf3, 0x0f, 0x6f, 0x04, 0x24,       0xf3, 0x0f, 0x6f, 0x4c, 0x24, 0x10,
-        0xf3, 0x0f, 0x6f, 0x54, 0x24, 0x20, 0xf3, 0x0f, 0x6f, 0x5c, 0x24, 0x30,
-        0xf3, 0x0f, 0x6f, 0x64, 0x24, 0x40, 0xf3, 0x0f, 0x6f, 0x6c, 0x24, 0x50,
-        0xf3, 0x0f, 0x6f, 0x74, 0x24, 0x60, 0xf3, 0x0f, 0x6f, 0x7c, 0x24, 0x70,
-        0x48, 0x81, 0xc4, 0x80, 0x00, 0x00, 0x00,
-        0x41, 0x5b, 0x41, 0x5a, 0x41, 0x59, 0x41, 0x58, 0x5f, 0x5e, 0x5a, 0x59, 0x58,
-    };
-    unsigned n = 0;
-    memcpy(p + n, save, sizeof(save)); n += sizeof(save);
-    p[n++] = 0x48; p[n++] = 0xb8; /* mov rax, handler */
-    const uint64_t handler = (uint64_t)(uintptr_t)site->handler;
-    memcpy(p + n, &handler, 8); n += 8;
-    p[n++] = 0xff; p[n++] = 0xd0; /* call rax */
-    /* test rax, rax; jz +8; mov [rsp + 0xb0], rax (the saved rdx: 0x80 of xmm, then r11 r10 r9
-     * r8 rdi rsi above it) */
-    static const unsigned char replace_rdx[] = {0x48, 0x85, 0xc0, 0x74, 0x08,
-                                                0x48, 0x89, 0x84, 0x24, 0xb0, 0x00, 0x00, 0x00};
-    memcpy(p + n, replace_rdx, sizeof(replace_rdx)); n += sizeof(replace_rdx);
-    memcpy(p + n, restore, sizeof(restore)); n += sizeof(restore);
-    memcpy(p + n, site->expected, site->length); n += site->length;
-    static const unsigned char jump[] = {0xff, 0x25, 0x00, 0x00, 0x00, 0x00}; /* jmp [rip+0] */
-    memcpy(p + n, jump, sizeof(jump)); n += sizeof(jump);
-    const uint64_t target = (uint64_t)resume;
-    memcpy(p + n, &target, 8); n += 8;
-    return n;
-}
-static void install_mouse_look(Segment *segments, uint64_t count, uint64_t size) {
-    if (!runtime_mouselook_enabled()) return;
-    unsigned n = 0, used = 0, installed = 0;
-    const MouseLookSite *sites = runtime_mouselook_sites(&n);
-    unsigned char *stubs = NULL;
-    for (unsigned i = 0; i < n; ++i) {
-        const MouseLookSite *site = &sites[i];
-        if (site->offset + site->expected_length > size || !mapped(segments, count, site->offset, site->expected_length) ||
-            memcmp(image + site->offset, site->expected, site->expected_length)) continue;
-        if (!stubs && !(stubs = allocate_near_image(size))) {
-            puts("Mouse look: unavailable (no stub page in range)");
-            return;
-        }
-        if (used + 256 > page_size) break;
-        build_mouse_look_stub(stubs + used, site, (uintptr_t)(image + site->offset + site->length));
-        if (!install_jump(site->offset, site->length, stubs + used)) {
-            printf("Mouse look: %s unavailable (stub out of range)\n", site->game);
-            continue;
-        }
-        runtime_mouselook_set_image(image);
-        printf("Mouse look: %s camera at image offset %#llx\n", site->game, (unsigned long long)site->offset);
-        used += 256;
-        ++installed;
-    }
-    if (stubs) protect(stubs, page_size, 5);
-    if (!installed) puts("Mouse look: no known camera code in this executable (mouse acts as the right stick)");
-}
-/* Damage dealt/taken and green/blue/gold orb multipliers (src/damage_hook.h, src/orb_hook.h):
- * the stubs read the menu's floats directly, so changes apply on the next hit or pickup. */
-static void install_stat_multipliers(Segment *segments, uint64_t count, uint64_t size) {
-    const uint64_t damage_at = gow3_signature_find(image, size, &gow3_damage_site);
-    const uint64_t pickup_at = gow3_signature_find(image, size, &gow3_orb_pickup_site);
-    int damage = damage_at != UINT64_MAX && mapped(segments, count, damage_at, GOW3_DAMAGE_HOOK_LENGTH) &&
-                 gow3_damage_signature_match(image + damage_at, size - damage_at);
-    int pickup = pickup_at != UINT64_MAX && mapped(segments, count, pickup_at, GOW3_ORB_PICKUP_LENGTH) &&
-                 gow3_orb_pickup_signature_match(image + pickup_at, size - pickup_at);
-    unsigned char *stubs = damage || pickup ? allocate(page_size) : NULL;
-    if (damage) {
-        gow3_damage_build_stub(stubs, gow3_damage_multiplier(1), gow3_damage_multiplier(0),
-                               (uintptr_t)(image + damage_at + GOW3_DAMAGE_HOOK_LENGTH));
-    }
-    if (pickup) {
-        gow3_orb_pickup_build_stub(stubs + 256, gow3_orb_pickup_multiplier(0), gow3_orb_pickup_multiplier(1),
-                                   gow3_orb_pickup_multiplier(2),
-                                   (uintptr_t)(image + pickup_at + GOW3_ORB_PICKUP_LENGTH));
-    }
-    if (stubs) protect(stubs, page_size, 5);
-    damage = damage && install_jump(damage_at, GOW3_DAMAGE_HOOK_LENGTH, stubs);
-    pickup = pickup && install_jump(pickup_at, GOW3_ORB_PICKUP_LENGTH, stubs + 256);
-    gow3_stat_multipliers_status(damage, pickup);
-    printf("Multipliers: damage %s, green/blue/gold orbs %s\n", damage ? "ready" : "unavailable",
-           pickup ? "ready" : "unavailable");
-}
- #endif /* PS4 instruction hooks are native x86-64-only. */
 /* G3PATCH2 (patches.py): the patches' image base, then byte writes at image offsets, applied
  * after relocation. A write may replace a whole base-relative pointer slot (60/90 FPS++ swap
  * function pointers): the patch holds the address at the patches' base, rebased here. */
@@ -500,35 +254,28 @@ static void apply_patches(const char *path, Segment *segments, uint64_t ns, cons
     fclose(f);
     printf("Patches: %" PRIu64 " writes, %" PRIu64 " bytes applied, %" PRIu64 " pointers rebased\n",count,bytes,rebased);
 }
-/* Restarts the game through run.sh (the settings menu: a new render resolution is a patch
- * applied at start). Descriptors are closed first so the old GPU device and its memory are
- * released before the new process opens its own. */
+/* Restarts the game through GOW3_RESTART_COMMAND (the settings menu: a new render resolution is
+ * a patch applied at start). Descriptors are closed first so the old GPU device and its memory
+ * are released before the new process opens its own. */
 void runtime_restart(void) {
     fflush(NULL);
     const char *command = getenv("GOW3_RESTART_COMMAND");
     syscall(SYS_close_range, 3u, ~0u, 0u);
-    if (command && *command) {
-        puts("Runtime: restarting through GOW3_RESTART_COMMAND");
-        execl("/bin/sh", "sh", "-c", command, (char *)NULL);
-    } else {
-        puts("Runtime: restarting through run.sh");
-        execlp("bash", "bash", "run.sh", (char *)NULL);
+    if (!command || !*command) {
+        fputs("runtime_restart: GOW3_RESTART_COMMAND is not set\n", stderr);
+        _exit(1);
     }
+    puts("Runtime: restarting through GOW3_RESTART_COMMAND");
+    execl("/bin/sh", "sh", "-c", command, (char *)NULL);
     perror("runtime_restart: exec");
     _exit(1);
 }
 
 int main(int argc, char **argv) {
     setvbuf(stdout, NULL, _IONBF, 0);
-#ifdef __ANDROID__
     tlou_cpu_policy_prepare();
-#endif
     /* Keep host heap objects handed to the guest (thread handles, TLS) in the
        non-PIE brk heap, i.e. below 1 TiB: the guest packs pointers into 40 bits. */
-#ifndef __ANDROID__
-    mallopt(M_ARENA_MAX,1);
-    mallopt(M_MMAP_THRESHOLD,32*1024*1024);
-#endif
     /* FEX uses runtime_low_map to keep guest pointers representable in 40 bits. */
     guest_cpu_init(runtime_low_map);
     if (argc == 2 && !strcmp(argv[1], "--vulkan-only")) return vulkan_smoke();
@@ -567,17 +314,6 @@ int main(int argc, char **argv) {
         return 1;
     }
     /* The guest code needs the PS4's instruction sets (#33, #66); GOW3_CPU_CHECK=0 skips this. */
-#if defined(GUEST_CPU_NATIVE)
-    const char *cpu_check = getenv("GOW3_CPU_CHECK");
-    if (!cpu_check || strcmp(cpu_check, "0")) {
-        char missing[128];
-        if (cpu_missing_features(cpu_feature_words(), missing, sizeof missing)) {
-            printf("STOP: this CPU lacks instruction sets the game's code uses: %s "
-                   "(Intel Haswell 2013 or newer, or AMD Ryzen or newer, is needed)\n", missing);
-            return 20;
-        }
-    }
-#endif /* CPU features are emulated by FEX on ARM64. */
     if (content_profile) {
         FILE *profile=fopen(content_profile,"rb");
         unsigned char data[28];
@@ -781,20 +517,8 @@ int main(int argc, char **argv) {
         _exit(missing ? 1 : 0); /* no destructors: GPU threads are running */
     }
     if (patch_file) apply_patches(patch_file, segments, ns, relocs, nr);
-#if defined(GUEST_CPU_NATIVE)
-    if (gpu_enabled) install_mouse_look(segments, ns, size);
-#endif
     runtime_gamesettings_set_image(image, size);
-#if defined(GUEST_CPU_NATIVE)
-    if (gpu_enabled && game_hooks) {
-        install_orb_multiplier(segments, ns, size);
-        install_cheats(segments, ns, size);
-        install_actor_watch(segments, ns, size);
-        install_stat_multipliers(segments, ns, size);
-    }
-#else
     if (game_hooks) puts("TLOU: native instruction hooks disabled under FEX; verified image patches remain enabled.");
-#endif
     protect(traps, round_page((import_count + 1) * 32), 5);
     protect(image, round_page(size), 0);
     int executable_entry = 0;
@@ -841,15 +565,9 @@ int main(int argc, char **argv) {
     enum { MAIN_STACK=8*1024*1024 };
     unsigned char *stack=runtime_low_map(MAIN_STACK,PROT_READ|PROT_WRITE);
     if (!stack) fail("cannot allocate guest main stack");
-#if defined(GUEST_CPU_NATIVE)
-    enter_on_stack(image+entry,&params,(void *)guest_exit,stack+MAIN_STACK-64);
-#else
     guest_cpu_thread_stack(stack+MAIN_STACK-64, MAIN_STACK-64);
     const uint64_t entry_args[2]={(uint64_t)(uintptr_t)&params,guest_cpu_host_function((void *)guest_exit)};
-#ifdef __ANDROID__
     tlou_cpu_policy_apply("guest main",1);
-#endif
     guest_cpu_call((uintptr_t)(image+entry),2,entry_args);
-#endif
     fail("entry unexpectedly returned");
 }

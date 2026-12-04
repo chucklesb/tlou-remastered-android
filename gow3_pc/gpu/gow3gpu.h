@@ -77,9 +77,8 @@ void gow3gpu_prompts_set_labels(int set, const char *const *labels, int count);
 void gow3gpu_prompts_set_device(int device);
 /* Controls: the in-game menu's Controls tab and the launcher's, kept in the settings file
  * (gow3_settings.h; GOW3_PAD_MAP, GOW3_KEY_MAP, GOW3_MOUSE_MAP, GOW3_MOUSE, GOW3_MOUSE_SENS,
- * GOW3_MOUSE_INVERT, GOW3_PROMPTS and GOW3_STICK_SPEED override the file at start). The pad
- * (src/runtime_pad.c) reapplies them when the generation changes. Maps in runtime_pad.c's syntax
- * on top of its defaults ("" = the defaults). prompts: -1 auto, 0 PlayStation, 1 keyboard,
+ * GOW3_MOUSE_INVERT, GOW3_PROMPTS and GOW3_STICK_SPEED override the file at start). Nothing in
+ * the Android runtime reads them at present. Maps are on top of the defaults ("" = the defaults). prompts: -1 auto, 0 PlayStation, 1 keyboard,
  * 2 Xbox, 3 the connected controller's. stick_speed: controller camera and aim speed. */
 typedef struct {
     char pad_map[1024], key_map[2048], mouse_map[512];

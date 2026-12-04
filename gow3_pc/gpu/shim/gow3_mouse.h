@@ -1,15 +1,9 @@
 #pragma once
-// Mouse input for the pad (runtime_pad.c turns it into the right stick and PS4 buttons). The
-// window thread feeds SDL's mouse events here and captures the mouse (relative mode) while the
-// game window has the focus and no menu is open; Alt+Tab or the in-game menu releases it.
-// The settings' mouse switch turns it off (GOW3_MOUSE=0 at start).
+// Mouse input. Android has no host mouse: gow3_mouse.cpp implements these as stubs that report
+// no movement and no buttons.
 
-#ifndef __ANDROID__
-#include <SDL3/SDL.h>
-#else
 struct SDL_Window;
 union SDL_Event;
-#endif
 
 namespace Gow3Mouse {
 
