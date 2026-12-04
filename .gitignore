@@ -6,7 +6,5 @@
 *.pkg
 /analysis/*
 /gow3_pc/out/
-/launcher/TLOU Launcher.exe
-/launcher/assets/
 __pycache__/
 *.pyc
