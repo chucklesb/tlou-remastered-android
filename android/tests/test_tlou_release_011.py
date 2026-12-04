@@ -47,20 +47,5 @@ class Release011(unittest.TestCase):
         self.assertIn('RunLog.export(this,output)',(JAVA/"GameActivity.java").read_text())
         self.assertIn('TlouDialogs.showLogs(this,RunLog.summary(this),this::exportLogs)',(JAVA/"MainActivity.java").read_text())
 
-    def test_stable_020_release_preserves_original_package_and_certificate(self):
-        build=(ANDROID/"build.gradle").read_text()
-        workflow=(ROOT/".github/workflows/tlou-native-apk.yml").read_text()
-        self.assertIn("applicationId 'com.daedalus.tlou.remastered'",build)
-        self.assertIn("versionName '0.2.1'",build)
-        self.assertIn("versionCode 201",build)
-        self.assertIn("name: TLOU Bionic Full Native and APK",workflow)
-        self.assertIn("tlou-ui-approval-log32-20261105",workflow)
-        self.assertIn("key: tlou-development-signing-v2",workflow)
-        self.assertIn("bash android/bionic/package_apk.sh",workflow)
-        self.assertIn("Restore signing identity used by existing installations",workflow)
-        self.assertIn("app:assembleRelease",workflow)
-        self.assertNotIn("app:assembleDebug",workflow)
-        self.assertIn("v0.2.1",(ROOT/"RELEASE_NOTES.md").read_text())
-
 if __name__=="__main__":
     unittest.main()

@@ -6,7 +6,6 @@ The game runs through an ARM64 Bionic runtime, native ARM64 (AOT) CPU compilatio
 
 **Version 0.2.1 · Native ARM64 Android release**
 
-[Português (Brasil)](README.pt-BR.md) · [Release notes](RELEASE_NOTES.md) ·
 [Releases](https://github.com/erickmendes22/tlou-remastered-android/releases) · [Android source](https://github.com/erickmendes22/tlou-remastered-android/tree/perf/tlou-recorder-copy-fast-20261126) ·
 [YouTube — @daedalusemulator](https://www.youtube.com/@daedalusemulator)
 
