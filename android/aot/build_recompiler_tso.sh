@@ -24,6 +24,12 @@ git -C "$tool" checkout --detach -f FETCH_HEAD
 test "$(git -C "$tool" rev-parse HEAD)" = "$pin"
 python3 "$root/android/aot/patch_recompiler_tso.py" "$tool"
 python3 "$root/android/aot/patch_recompiler_vpcmpistrx.py" "$tool"
+# CMake 4 synthesizes C++20 'import std' modules and scans the host's C++ headers for them
+# (fails on hosts with a system libstdc++, see android/bionic/build_fex.sh). The FEX subbuild
+# takes no scan flag, so add it to its CMAKE_ARGS; idempotent, reapplied after every checkout.
+if ! grep -q 'CMAKE_CXX_SCAN_FOR_MODULES' "$tool/CMakeLists.txt"; then
+  sed -i 's/^  CMAKE_ARGS$/  CMAKE_ARGS\n    -DCMAKE_CXX_SCAN_FOR_MODULES=OFF/' "$tool/CMakeLists.txt"
+fi
 if [[ ${TLOU_TSO_ALIGNED_AR_EXPERIMENT:-0} == 1 ]]; then
   python3 "$root/android/aot/patch_recompiler_tso_aligned_ar.py" "$tool"
 fi
@@ -70,11 +76,6 @@ if [[ ! -f "$deps/mimalloc/mimalloc-3.6.0/src/static.c" ]]; then
 fi
 (
   cd "$tool"
-  # CMake initializes cache entries from environment variables of the same name. Off: CMake 4's
-  # C++20 module scanning probes the host's standard library headers and fails on hosts with a
-  # system libstdc++ installed ('stdbit.h'/'bits/stdc++.h' not found in the NDK sysroot).
-  # The FEX build does not use modules. Same setting as android/bionic/build_fex.sh.
-  export CMAKE_CXX_SCAN_FOR_MODULES=OFF
   bash fetch-fex.sh
   bash arm64/build.sh android
   bash arm64/package-android.sh
