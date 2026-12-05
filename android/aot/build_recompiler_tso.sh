@@ -70,6 +70,11 @@ if [[ ! -f "$deps/mimalloc/mimalloc-3.6.0/src/static.c" ]]; then
 fi
 (
   cd "$tool"
+  # CMake initializes cache entries from environment variables of the same name. Off: CMake 4's
+  # C++20 module scanning probes the host's standard library headers and fails on hosts with a
+  # system libstdc++ installed ('stdbit.h'/'bits/stdc++.h' not found in the NDK sysroot).
+  # The FEX build does not use modules. Same setting as android/bionic/build_fex.sh.
+  export CMAKE_CXX_SCAN_FOR_MODULES=OFF
   bash fetch-fex.sh
   bash arm64/build.sh android
   bash arm64/package-android.sh
