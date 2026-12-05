@@ -1,0 +1,64 @@
+{
+  # Build shell for local test builds of TLOU Android 0.2.1, mirroring the developer's CI
+  # (.github/workflows/tlou-native-apk.yml). Nix provides the toolchain; tools/build/env.sh
+  # creates the CI's own conda environment (tools/build/deps/environment.yml) for the native
+  # build libraries.
+  #
+  # Usage:  cd <repo root> && nix develop
+  #         ./tools/build/env.sh     # once: conda env + tools/build/deps/setup-deps.sh + rust
+  #         ./tools/build/build.sh   # full native build + APK (see build.sh --help)
+  description = "TLOU Android 0.2.1 local build environment";
+
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+
+  outputs = { self, nixpkgs }:
+    let
+      system = "x86_64-linux";
+      pkgs = import nixpkgs {
+        inherit system;
+        # The Android SDK is unfree; building with it accepts Google's SDK license terms.
+        config = { allowUnfree = true; android_sdk.accept_license = true; };
+      };
+      ndkVersion = "29.0.14206865"; # CI: ndk;29.0.14206865
+      android = pkgs.androidenv.composeAndroidPackages {
+        platformVersions = [ "35" ];       # CI: platforms;android-35
+        buildToolsVersions = [ "35.0.0" ]; # CI: build-tools;35.0.0
+        includeNDK = true;
+        ndkVersions = [ ndkVersion ];
+        includeEmulator = false;
+        includeSystemImages = false;
+        includeSources = false;
+      };
+      sdk = "${android.androidsdk}/libexec/android-sdk";
+      here = builtins.toString ./.;
+    in {
+      # NoCC: keep Nix's own C compiler and its NIX_CFLAGS/NIX_LDFLAGS out of the environment,
+      # so CMake uses the conda toolchain (host) and the NDK (Android), as in CI.
+      devShells.${system}.default = pkgs.mkShellNoCC {
+        packages = with pkgs; [
+          android.androidsdk
+          jdk17
+          gradle # CI pins 8.14.3; AGP 8.10.1 needs >= 8.11.1
+          rustup
+          micromamba
+          python312
+          ccache cmake ninja
+          git curl xz zstd unzip zip which file
+        ];
+        shellHook = ''
+          export ANDROID_HOME=${sdk}
+          export ANDROID_SDK_ROOT=${sdk}
+          export TLOU_NDK=${sdk}/ndk/${ndkVersion}
+          export ANDROID_NDK_HOME=$TLOU_NDK
+          export JAVA_HOME=${pkgs.jdk17.home}
+          export TLOU_JOBS=''${TLOU_JOBS:-14}
+          # Keep conda and Rust state inside tools/build/.deps/, not in ~/ or the repo root.
+          export MAMBA_ROOT_PREFIX=${here}/tools/build/.deps/mamba
+          export RUSTUP_HOME=${here}/tools/build/.deps/rustup
+          export CARGO_HOME=${here}/tools/build/.deps/cargo
+          export PATH=$CARGO_HOME/bin:$PATH
+          echo "TLOU build shell: NDK $TLOU_NDK, JDK 17, jobs $TLOU_JOBS"
+        '';
+      };
+    };
+}

@@ -1,7 +1,7 @@
 # Dependency environment for the Linux build and CI. Create with micromamba/conda, e.g.:
-#   micromamba create -p .deps/env -c conda-forge --override-channels -f ci/environment.yml
-# conda-forge lacks zydis and robin-map and ships an old Vulkan-Headers; ci/setup-deps.sh builds
-# those into the same prefix.
+#   micromamba create -p .deps/env -c conda-forge --override-channels -f tools/build/deps/environment.yml
+# conda-forge lacks zydis and robin-map and ships an old Vulkan-Headers;
+# tools/build/deps/setup-deps.sh builds those into the same prefix.
 name: gow3
 channels:
   - conda-forge

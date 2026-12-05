@@ -18,6 +18,14 @@
 *.a
 *.so
 
+# Machine-specific and tool-runtime state
+/tools/local.env
+/tools/build/.deps/
+/tools/build/logs/
+/tools/bench/results/
+/tools/bench/snapshots/
+/tools/bench/shots/
+
 # Android and Gradle
 /android-launcher/.gradle/
 /android-launcher/**/build/

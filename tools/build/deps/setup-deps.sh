@@ -2,7 +2,7 @@
 # Builds the three packages conda-forge lacks (or ships too old) into a prefix:
 #   robin-map, Zydis (+ its Zycore), and Vulkan-Headers v1.4.363.
 #
-# Usage: ci/setup-deps.sh [prefix]     (default: $CONDA_PREFIX)
+# Usage: tools/build/deps/setup-deps.sh [prefix]     (default: $CONDA_PREFIX)
 # Needs the conda C/C++ compilers in CC/CXX and cmake + ninja in PATH.
 set -euo pipefail
 

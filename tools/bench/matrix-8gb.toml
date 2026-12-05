@@ -1,0 +1,57 @@
+# 8 GB-device simulation: the launcher's 8 GB memory profile (TlouDevicePolicy.configureMemory)
+# plus memhog holding enough locked RAM that MemAvailable starts near an 8 GB device's level.
+# An approximation: zram size and kernel memory thresholds still come from this 16 GB device.
+
+[device]
+# adb_exe, serial and package come from tools/local.env (git-ignored); bench.py merges them.
+controller = "Xbox Wireless Controller"
+
+[timing]
+cooldown_temp_c = 38.0
+cooldown_min_s = 60
+cooldown_max_s = 900
+boot_timeout_s = 300
+title_wait_s = 25
+load_timeout_s = 360
+warmup_s = 60
+measure_s = 300
+
+[navigation]
+steps = [[304, 6], [304, 6], [304, 6]]
+retry_key = 304
+retry_every_s = 8
+retries = 6
+
+[workload]
+half_sweep_s = 4
+idle_s = 4
+
+[run]
+reps = 3
+seed = 2
+
+[memhog]
+# Hold (MemAvailable - target) MiB before each launch. Calibrate target_available_mb with
+# `bench.py calibrate` first; about 3500-4500 MiB is typical of an idle 8 GB device.
+target_available_mb = 4096
+
+[common_env]
+# Launcher 8 GB profile (TlouDevicePolicy.configureMemory).
+GOW3_STAGING_KEEP_VRAM_MB = "0"
+GOW3_RESIDENCY_CHUNKS = "0"
+GOW3_GC_LOW_RAM_EARLY = "1"
+GOW3_STAGING_IDLE_FRAMES = "90"
+GOW3_DENSE_ARENA_PAGE_MB = "16"
+
+[[mode]]
+# Explicit: renderer builds with the arena policy default to dense on Turnip/Adreno 7xx.
+name = "sparse"
+env = { GOW3_DENSE_ARENAS = "0" }
+
+[[mode]]
+name = "dense16"
+env = { GOW3_DENSE_ARENAS = "1" }
+
+[[fps]]
+name = "cap30"
+env = { GOW3_FPS_LIMIT = "30", GOW3_VBLANK_HZ = "60" }
