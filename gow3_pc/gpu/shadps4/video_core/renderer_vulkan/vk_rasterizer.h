@@ -16,7 +16,6 @@
 #include "video_core/page_manager.h"
 #include "video_core/renderer_vulkan/vk_bind_helper.h"
 #include "video_core/renderer_vulkan/vk_constant_ring.h"
-#include "video_core/renderer_vulkan/vk_object_motion.h"
 #include "video_core/renderer_vulkan/vk_draw_pipe.h"
 #include "video_core/renderer_vulkan/tlou_pending_write_index.h"
 #include "video_core/renderer_vulkan/tlou_pending_prune_gate.h"
@@ -269,7 +268,6 @@ private:
         u32 mrt_mask = 0;
         u32 num_samples = 0;
         std::array<u8, AmdGpu::NUM_COLOR_BUFFERS> color_samples{};
-        bool motion = false;
         bool scene_started = false;
         u64 generation = 0;
         u32 depth_control = 0;
@@ -423,9 +421,6 @@ private:
     std::unique_ptr<DrawPreparation> draw_prep;
     bool scene_started = false;
     VAddr frame_display_address = 0; ///< display buffer of the last frame start
-    std::unique_ptr<ObjectMotion> object_motion;
-    bool motion_draw = false;
-    u64 motion_geometry{};    ///< vertex-stream identity of the current direct draw
     bool gbuffer_draw = false;
     const bool host_markers_enabled;
     const bool guest_markers_enabled;

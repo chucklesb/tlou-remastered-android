@@ -36,12 +36,12 @@
 
 namespace Serialization {
 /* You should increment versions below once corresponding serialization scheme is changed. */
-static constexpr u32 ShaderBinaryVersion = 11u; // MUBUF ADDR64 loads (gow3)
+static constexpr u32 ShaderBinaryVersion = 12u; // gow3: push data and RuntimeInfo without object motion
 static constexpr u32 ShaderMetaVersion = 13u; // gow3: the hash of the binary it was written with
 /// gow3 21 Oct 2026: metas of earlier builds (no binary hash) still load when their binary was
 /// written together with them (DataBase::WrittenTogether).
 static constexpr u32 LegacyShaderMetaVersion = 12u; // BufferResource::access_extent
-static constexpr u32 PipelineKeyVersion = 5u; // gow3: Info layout (ImageResource::needs_native)
+static constexpr u32 PipelineKeyVersion = 6u; // gow3: GraphicsPipelineKey without motion_vectors
 
 /// gow3: the cache name of a shader's SPIR-V. Shaders that gained multi-wave LDS barriers get a
 /// new name, so binaries cached before the fix are not found and only those shaders recompile.
@@ -929,12 +929,6 @@ bool LoadShaderMeta(Serialization::Archive& ar, Shader::Info& info,
         !TlouComputeSplit::AcceptCachedMeta(
             info.pgm_hash, HashCombine(info.pgm_hash, u64(perm_idx)),
             perm_hash_ar, TlouComputeSplit::Enabled())) {
-        return false;
-    }
-
-    // Motion vertex shaders embed session-local buffer device addresses. They must be
-    // recompiled for the current allocation, never loaded from a previous process.
-    if (info.hw_stage == Shader::HwStage::Vertex && spec.runtime_info.hw.vs.motion_vectors) {
         return false;
     }
 

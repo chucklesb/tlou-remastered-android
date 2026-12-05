@@ -179,8 +179,6 @@ Rasterizer::Rasterizer(const Instance& instance_, Scheduler& scheduler_, Runtime
     Shader::gpu_mapped_extent = [](u64 address, u64 size) {
         return Core::Memory::Instance()->ClampRangeSize(address, size);
     };
-    // Object motion fixes the buffer addresses the motion shader variants embed.
-    object_motion = std::make_unique<ObjectMotion>(instance, scheduler);
     if (!EmulatorSettings.IsNullGPU()) {
         liverpool->BindRasterizer(this);
         // gow3: compute shaders seen ahead of this thread compile on the compiler workers.
@@ -2824,7 +2822,6 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
     const auto& regs = Regs();
     const auto frame_start = [&] {
         scene_started = false;
-        object_motion->OnFrameStart();
         NoteFrameStart();
     };
     // gow3: the pass copying a finished frame to a display buffer; the previous draw's
@@ -2840,8 +2837,6 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
         frame_start();
     }
     bind_prepared = used_prepared;
-    motion_draw = pipeline->GetGraphicsKey().motion_vectors;
-    motion_geometry = 0;
 
     cpu_sample.Phase(1);
     PrepareRenderState(pipeline);
@@ -2892,114 +2887,6 @@ void Rasterizer::DrawRecord(const GraphicsPipeline* pipeline, const PreparedDraw
         runtime.FlushBarriers();
     }
 
-    // The animated draws of the G-buffer passes are the skinned ones, whose vertex
-    // buffers the GPU wrote this session (the skinning compute; the level's vertices stay as
-    // loaded). Its shaders read vertices from buffers (no vertex inputs): the draw's identity
-    // across frames comes from those buffers' sizes and strides, not their addresses (skinned
-    // vertices can move between frames). (The stencil's character bit differs between the
-    // games: one sets it on the whole level.)
-    bool character_draw = false;
-    if (motion_draw && Shader::MotionVectors::stencil_gate) {
-        const auto& vs = pipeline->GetStage(Shader::SwStage::Vertex);
-        u64 hash = 0x6a09e667f3bcc909ULL;
-        for (const auto& resource : vs.buffers) {
-            if (resource.IsSpecial()) continue;
-            const auto buffer = resource.GetSharp(vs);
-            if (!buffer.Valid()) continue;
-            hash = XXH3_64bits_withSeed(&buffer.num_records, sizeof(buffer.num_records),
-                                        hash ^ buffer.GetStride());
-            // Constant buffers (stride 16) are not vertices.
-            character_draw |= buffer.GetStride() != 16 &&
-                              buffer_cache.IsRangeGpuWrittenShared(buffer.base_address,
-                                                                    buffer.GetSize());
-        }
-        if (character_draw && !motion_geometry) {
-            motion_geometry = hash;
-        }
-    }
-    if (motion_draw && motion_geometry &&
-        (!Shader::MotionVectors::stencil_gate || character_draw)) {
-        const auto& vs = pipeline->GetStage(Shader::SwStage::Vertex);
-        const auto [base_vertex, first_instance] =
-            GetDrawOffsets(regs, vs, pipeline->GetFetchShader());
-        const u32 index_size =
-            regs.index_buffer_type.index_type == AmdGpu::IndexType::Index16 ? 2u : 4u;
-        const VAddr index_address = is_indexed
-            ? regs.index_base_address.Address<VAddr>() + u64(index_offset) * index_size : 0;
-        // Without a character-size skeleton the draw is gated on its bone palette changing
-        // since last frame (model constants follow the camera, the palette does not). The
-        // check comes first: most gated draws are static world pieces with long index lists.
-        static const bool all_motion = [] {
-            const char* value = std::getenv("GOW3_OBJECT_MOTION_ALL");
-            return value && value[0] == '1';
-        }();
-        bool gated = !all_motion && !character_draw;
-        u64 palette = 0;
-        for (const auto& resource : vs.buffers) {
-            if (resource.IsSpecial()) continue;
-            const auto buffer = resource.GetSharp(vs);
-            const u32 size = buffer.GetSize();
-            if (!buffer.Valid() || buffer.GetStride() != 16) continue;
-            const auto role = Motion::ClassifyBuffer(size);
-            if (role == Motion::BufferRole::Skeleton) {
-                gated = false;
-                break;
-            }
-            const VAddr address = buffer.base_address;
-            if (role == Motion::BufferRole::SmallSkeleton &&
-                memory->IsValidGpuMapping(address, 0) &&
-                memory->ClampRangeSize(address, size) == size) {
-                palette = XXH3_64bits_withSeed(reinterpret_cast<const void*>(address), size,
-                                               palette);
-            }
-        }
-        push_data.motion_param = 0;
-        if (!gated || object_motion->Moving({.shader = vs.pgm_hash,
-                                             .geometry = motion_geometry,
-                                             .indices = index_address,
-                                             .index_count = regs.num_indices,
-                                             .instances = regs.num_instances.NumInstances(),
-                                             .first_instance = first_instance},
-                                            palette)) {
-            Motion::VertexRange range{base_vertex, regs.num_indices};
-            u64 topology = 0;
-            if (is_indexed) {
-                range = {};
-                const u64 bytes = u64(regs.num_indices) * index_size;
-                if (index_address && memory->IsValidGpuMapping(index_address, 0) &&
-                    memory->ClampRangeSize(index_address, bytes) == bytes) {
-                    const bool restart = regs.enable_primitive_restart != 0;
-                    const u32 count = regs.num_indices;
-                    const auto scanned = object_motion->IndexRange(
-                        {index_address, count, index_size, s32(base_vertex), restart}, [&] {
-                            const auto* data = reinterpret_cast<const void*>(index_address);
-                            const auto scan_range =
-                                index_size == 2
-                                    ? Motion::IndexedRange(
-                                          std::span(static_cast<const u16*>(data), count),
-                                          s32(base_vertex), restart)
-                                    : Motion::IndexedRange(
-                                          std::span(static_cast<const u32*>(data), count),
-                                          s32(base_vertex), restart);
-                            return Motion::IndexRangeCache::Result{scan_range,
-                                                                   XXH3_64bits(data, bytes)};
-                        });
-                    range = scanned.range;
-                    topology = scanned.topology;
-                }
-            }
-            push_data.motion_param = object_motion->PrepareDraw({
-                .shader = vs.pgm_hash,
-                .geometry = motion_geometry,
-                .indices = index_address,
-                .topology = topology,
-                .index_count = regs.num_indices,
-                .instances = regs.num_instances.NumInstances(),
-                .first_instance = first_instance,
-                .vertices = range,
-            });
-        }
-    }
     pipeline->BindResources(
         set_writes, push_data,
         std::span<const vk::DescriptorBufferInfo>{buffer_infos.data(), buffer_infos.size()},
@@ -3164,9 +3051,6 @@ void Rasterizer::DrawIndirectRecord(const GraphicsPipeline* pipeline, bool is_in
     const u32 stride = indirect.stride;
     const u32 max_count = indirect.max_count;
 
-    // Indirect arguments may be GPU-written: leave these draws on camera fallback.
-    motion_draw = false;
-    motion_geometry = 0;
     PrepareRenderState(pipeline);
     if (!BindResources(pipeline)) {
         return;
@@ -5150,14 +5034,7 @@ void Rasterizer::ResolveVertexBuffers(const GraphicsPipeline* pipeline,
         // If there are no bindings, there is nothing further to do.
         return;
     }
-    if (motion_draw && !guest_buffers.empty()) {
-        // Include every stream: identical position buffers can be paired with different
-        // skinning/instance data. Index topology and base offsets are matched separately.
-        motion_geometry = ready ? ready->buffers_hash
-                                : XXH3_64bits(guest_buffers.data(),
-                                              guest_buffers.size() * sizeof(AmdGpu::Buffer));
-    }
-    // Object motion research: vertex streams of G-buffer draws.
+    // Frame capture: vertex streams of G-buffer draws.
     if (FrameCapture::Active() && gbuffer_draw) {
         for (const auto& vb : guest_buffers) {
             char note[128];
@@ -5918,7 +5795,7 @@ void Rasterizer::BindBuffers(const Shader::Info& stage, const PreparedStage* pre
             const auto vsharp =
                 prepared ? prepared->buffer_sharps[buffer_index] : (hoist_flat ? desc.GetSharp(stage, flat_data) : desc.GetSharp(stage));
             if (sample_bind) hot.sharp_ns += Detail::ThreadCpuSampleClock::CpuNs() - sharp_start;
-            // Object motion research: the vertex shader buffers of G-buffer draws.
+            // Frame capture: the vertex shader buffers of G-buffer draws.
             if (capture_active && gbuffer_draw && stage.sw_stage == Shader::SwStage::Vertex &&
                 vsharp.base_address != 0 && memory->IsValidGpuMapping(vsharp.base_address, 0)) {
                 const auto* f = reinterpret_cast<const float*>(vsharp.base_address);
@@ -6878,7 +6755,6 @@ Rasterizer::BeginSignature Rasterizer::MakeBeginSignature(const GraphicsPipeline
     }
     sig.mrt_mask = key.mrt_mask;
     sig.num_samples = key.num_samples;
-    sig.motion = key.motion_vectors;
     sig.scene_started = scene_started;
     sig.generation = texture_cache.RegistryGeneration();
     std::memcpy(&sig.depth_control, &regs.depth_control, sizeof(u32));
@@ -6998,7 +6874,6 @@ RenderState Rasterizer::BeginRendering(const GraphicsPipeline* pipeline) {
         if (usable) {
             ++begin_memo_hits;
             attachment_feedback_loop = false;
-            push_data.scene_size = 0;
             return begin_memo.state;
         }
         ++begin_memo_misses;
@@ -7101,7 +6976,6 @@ RenderState Rasterizer::BeginRenderingFull(const GraphicsPipeline* pipeline) {
             scene_started = true;
         }
     }
-    push_data.scene_size = 0;
     if (Gow3Stats::enabled) {
         Gow3Stats::scene_draws.fetch_add(scene_started, std::memory_order_relaxed);
     }
@@ -7329,10 +7203,6 @@ RenderState Rasterizer::BeginRenderingFull(const GraphicsPipeline* pipeline) {
                             static_cast<unsigned long long>(ps ? ps->pgm_hash : 0));
             }
         }
-    }
-    // gow3: object motion vector attachment of G-buffer pipelines.
-    if (key.motion_vectors) {
-        object_motion->Attach(state, state.width, state.height);
     }
     return state;
 }
