@@ -33,6 +33,7 @@ cmake -S "$fex" -B "$output/fex" -G Ninja \
   -DCMAKE_TOOLCHAIN_FILE="$ndk/build/cmake/android.toolchain.cmake" \
   -DANDROID_ABI=arm64-v8a -DANDROID_PLATFORM="android-$api" -DANDROID_STL=c++_shared \
   -DCMAKE_BUILD_TYPE=Release -DCMAKE_PROJECT_FEX_INCLUDE="$root/gow3_pc/cpu/fex_project.cmake" \
+  -DCMAKE_CXX_SCAN_FOR_MODULES=OFF \
   -DBUILD_TESTING=OFF -DBUILD_THUNKS=OFF -DBUILD_FEXCONFIG=OFF -DBUILD_STEAM_SUPPORT=OFF \
   -DBUILD_FEX_LINUX_TESTS=OFF -DENABLE_ZYDIS=OFF -DTUNE_ARCH=armv8.2-a -DTUNE_CPU=generic \
   -DTLOU_AOT_ABI_CHECK="${TLOU_AOT_ABI_CHECK:-OFF}" \
