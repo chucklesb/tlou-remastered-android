@@ -21,11 +21,10 @@ nix develop                      # enters the build shell (SDK 35, NDK 29.0.1420
 - `./tools/build/build.sh --help`
 
 Outputs land in `out/android-bionic/`; the APK comes from `android/bionic/package_apk.sh`
-and ends up in `out/release/`. The package step refuses to finish without the TLOU
-development keystore at `out/android-bionic/experimental-development.jks`: signing with a
-different key would break updates, so until this project's own signing identity arrives
-(the package-ID step), the final signed APK step stays gated while everything before it
-builds.
+and ends up in `out/release/`. The package step builds and signs the release APK with
+Gradle. Supply the release signing credentials described in [Release
+signing](#release-signing); without them the APK is unsigned and the package step stops
+instead of writing `out/release/`.
 
 The source tree defaults to the repo root (`TLOU_SRC` overrides it), so the same scripts work
 against a checked-out worktree for A/B builds.
@@ -49,6 +48,59 @@ bash android/bionic/package_apk.sh
 
 These are build steps, not instructions for players. Do not substitute another game's native
 binaries.
+
+## Release signing
+
+The release APK is signed by Gradle with the project's permanent release key. The key and its
+passwords are never committed: keep the keystore outside the repository and put the passwords in
+`~/.gradle/gradle.properties` (mode 600) or pass them through the environment. `.gitignore`
+already covers keystores, keys and `.env` files.
+
+Create the keystore once. `keytool` prompts for the passwords, so they never appear on a command
+line; use the same password for the store and the key (PKCS12 has one password):
+
+```sh
+mkdir -p "$HOME/keys" && chmod 700 "$HOME/keys"
+keytool -genkeypair -v -keystore "$HOME/keys/tlou-release.keystore" \
+  -storetype PKCS12 -alias tlou-release -keyalg RSA -keysize 4096 -validity 10000 \
+  -dname "CN=TLOU Remastered Android, OU=Independent fork"
+chmod 600 "$HOME/keys/tlou-release.keystore"
+```
+
+Back up the keystore and its password somewhere safe and offline. Every future release must use
+the same identity; a different key cannot update an installed app.
+
+Gradle reads the four values from the environment first, then from Gradle properties:
+
+| Environment variable | Gradle property |
+| --- | --- |
+| `TLOU_RELEASE_STORE_FILE` | `tlouReleaseStoreFile` |
+| `TLOU_RELEASE_STORE_PASSWORD` | `tlouReleaseStorePassword` |
+| `TLOU_RELEASE_KEY_ALIAS` | `tlouReleaseKeyAlias` |
+| `TLOU_RELEASE_KEY_PASSWORD` | `tlouReleaseKeyPassword` |
+
+The store file path must be absolute or start with `~/`. Example `~/.gradle/gradle.properties`:
+
+```properties
+tlouReleaseStoreFile=~/keys/tlou-release.keystore
+tlouReleaseStorePassword=...
+tlouReleaseKeyAlias=tlou-release
+tlouReleaseKeyPassword=...
+```
+
+```sh
+chmod 600 ~/.gradle/gradle.properties
+```
+
+All four values are required. With them, `:app:assembleRelease` produces a signed
+`app-release.apk`, and `package_apk.sh` verifies it before copying it to `out/release/`.
+Without them, the release build stays unsigned (`app-release-unsigned.apk`), release unit tests
+and lint still work, and the package step stops with an error naming the variables. Debug builds
+are unaffected and keep using the local debug keystore. AGP aligns and signs the APK, so there is
+no separate `zipalign`/`apksigner` step.
+
+A future CI release job supplies the same `TLOU_RELEASE_*` environment variables from secrets and
+never commits the keystore.
 
 ## Tests
 

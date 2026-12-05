@@ -1,6 +1,46 @@
 plugins {
     id 'com.android.application'
 }
+
+// Release signing credentials. The environment wins over Gradle properties
+// (for example ~/.gradle/gradle.properties). When any value is missing, the
+// release build stays unsigned so configuration, release unit tests and lint
+// work on machines without the signing identity.
+def tlouReleaseValue = { String envName, String propertyName ->
+    def value = providers.environmentVariable(envName).getOrNull()
+    if (!value) {
+        value = providers.gradleProperty(propertyName).getOrNull()
+    }
+    return value ?: null
+}
+def tlouUserHome = providers.systemProperty('user.home').get()
+def tlouExpandHome = { String path ->
+    if (path == '~') {
+        return tlouUserHome
+    }
+    if (path.startsWith('~/')) {
+        return tlouUserHome + path.substring(1)
+    }
+    return path
+}
+def tlouReleaseStoreFilePath =
+        tlouReleaseValue('TLOU_RELEASE_STORE_FILE', 'tlouReleaseStoreFile')
+def tlouReleaseStorePassword =
+        tlouReleaseValue('TLOU_RELEASE_STORE_PASSWORD', 'tlouReleaseStorePassword')
+def tlouReleaseKeyAlias =
+        tlouReleaseValue('TLOU_RELEASE_KEY_ALIAS', 'tlouReleaseKeyAlias')
+def tlouReleaseKeyPassword =
+        tlouReleaseValue('TLOU_RELEASE_KEY_PASSWORD', 'tlouReleaseKeyPassword')
+def tlouReleaseStoreFile = tlouReleaseStoreFilePath == null ? null :
+        new File(tlouExpandHome(tlouReleaseStoreFilePath))
+if (tlouReleaseStoreFile != null && !tlouReleaseStoreFile.isAbsolute()) {
+    throw new GradleException("TLOU release keystore path must be absolute or start with ~/: " +
+            tlouReleaseStoreFilePath)
+}
+def tlouReleaseSigningConfigured = tlouReleaseStoreFile != null &&
+        tlouReleaseStorePassword != null && tlouReleaseKeyAlias != null &&
+        tlouReleaseKeyPassword != null
+
 android {
     namespace 'ro.cobrabm.fexdroid'
     compileSdk 35
@@ -22,9 +62,23 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+        if (tlouReleaseSigningConfigured) {
+            release {
+                storeFile tlouReleaseStoreFile
+                storeType 'PKCS12'
+                storePassword tlouReleaseStorePassword
+                keyAlias tlouReleaseKeyAlias
+                keyPassword tlouReleaseKeyPassword
+            }
+        }
     }
     buildTypes {
-        release { minifyEnabled false }
+        release {
+            minifyEnabled false
+            if (tlouReleaseSigningConfigured) {
+                signingConfig signingConfigs.release
+            }
+        }
         // Experimental debug builds use a separate package/signing identity;
         // never replace the user's stable signed installation or its saves.
         debug {

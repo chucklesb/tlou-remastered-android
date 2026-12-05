@@ -111,24 +111,31 @@ fi
 echo "$turnip_gen8_sha  $turnip_gen8_zip" | sha256sum -c
 cp "$out/bin/gow3-probe" "$assets/gow3-probe"
 for lib in libgow3cpu.so libgow3gpu.so libgow3present.so libc++_shared.so; do
+  # libc++_shared.so is read-only (555) in the build output; cp cannot overwrite it.
+  rm -f "$stage/$lib"
   cp "$out/lib/$lib" "$stage/$lib"
 done
+gradle_output="$root/android-launcher/app/build/outputs/apk/release"
+signed_apk="$gradle_output/app-release.apk"
+unsigned_apk="$gradle_output/app-release-unsigned.apk"
+# Do not let an artifact from an earlier run hide a signing configuration change.
+rm -f "$signed_apk" "$unsigned_apk" "$signed_apk.idsig"
 gradle -p "$root/android-launcher" :app:assembleRelease --no-daemon --max-workers=2
-unsigned="$root/android-launcher/app/build/outputs/apk/release/app-release-unsigned.apk"
-[[ -s "$unsigned" ]] || { echo "Gradle did not produce an unsigned APK" >&2; exit 2; }
-aligned="$out/tlou-release-aligned.apk"
 apk="$root/out/release/TheLastOfUsRemastered-Android-v0.2.1-arm64.apk"
-"$android_tools/zipalign" -f -p 4 "$unsigned" "$aligned"
-key="$out/experimental-development.jks"
-# A different key would make updates impossible. Never regenerate a release key.
-if [[ ! -s "$key" ]]; then
-  echo "ERROR: existing TLOU signing identity missing; refusing a differently signed APK" >&2
-  exit 8
+if [[ ! -s "$signed_apk" ]]; then
+  if [[ -s "$unsigned_apk" ]]; then
+    echo "ERROR: release signing is not configured; the release APK is unsigned." >&2
+    echo "Set TLOU_RELEASE_STORE_FILE, TLOU_RELEASE_STORE_PASSWORD, TLOU_RELEASE_KEY_ALIAS and" >&2
+    echo "TLOU_RELEASE_KEY_PASSWORD, or the tlouRelease* properties in ~/.gradle/gradle.properties" >&2
+    echo "(see docs/BUILDING.md)." >&2
+    exit 8
+  fi
+  echo "Gradle did not produce a release APK" >&2
+  exit 2
 fi
-"$android_tools/apksigner" sign --ks "$key" --ks-key-alias tlou-bionic \
-  --ks-pass pass:TLOU-Bionic-development --key-pass pass:TLOU-Bionic-development \
-  --out "$apk" "$aligned"
-"$android_tools/apksigner" verify --verbose "$apk"
+# Gradle/AGP signed and aligned this APK; do not re-align or re-sign it.
+"$android_tools/apksigner" verify --verbose "$signed_apk"
+cp "$signed_apk" "$apk"
 require_command_regex "package: name='com[.]daedalus[.]tlou[.]remastered'" "$android_tools/aapt" dump badging "$apk"
 require_command_regex 'lib/arm64-v8a/libgow3gpu[.]so' unzip -Z -1 "$apk"
 require_command_regex 'lib/arm64-v8a/libgow3cpu[.]so' unzip -Z -1 "$apk"
