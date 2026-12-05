@@ -13,6 +13,8 @@ envf=$root/tools/local.env
 export ANDROID_SERIAL=${TLOU_SERIAL:-${ANDROID_SERIAL:-}}
 SHOTS=${TLOU_SHOTS:-$here/shots}
 OPS="sh /data/local/tmp/tlou_bench/ops.sh"
+# adb.exe writes \r\n; strip the \r from everything the script parses.
+adb() { command adb "$@" | tr -d '\r'; }
 node() { adb shell "su -c '$OPS controller'"; }
 case ${1:-} in
 shot)

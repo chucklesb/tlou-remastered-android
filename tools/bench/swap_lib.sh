@@ -13,6 +13,8 @@ lib=${1:-$root/out/android-bionic/lib/libgow3gpu.so}
 orig=${TLOU_REF_LIB:-$HOME/Projects/kalama/backups/installed-libgow3gpu.so}
 pkg=${TLOU_PACKAGE:-com.daedalus.tlou.remastered.aotnative2}
 export ANDROID_SERIAL=${TLOU_SERIAL:-${ANDROID_SERIAL:-}}
+# adb.exe writes \r\n; strip the \r from everything the script parses.
+adb() { command adb "$@" | tr -d '\r'; }
 
 [[ -f $lib ]] || { echo "no library at $lib" >&2; exit 1; }
 [[ -f $orig ]] || { echo "missing reference $orig (pull the original from the device first)" >&2; exit 1; }

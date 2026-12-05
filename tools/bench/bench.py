@@ -61,7 +61,9 @@ def winpath(path):
 class Device:
     def __init__(self, cfg):
         env = local_env()
-        self.exe = cfg.get("adb_exe") or env.get("ADB") or "adb"   # adb = the tools/dev/adb wrapper
+        # The tools/dev/adb wrapper by default: it resolves the Windows adb.exe from
+        # tools/local.env (ADB) and keeps the one-adb-server rule (a matrix may override).
+        self.exe = cfg.get("adb_exe") or "adb"
         self.serial = cfg.get("serial") or env.get("ANDROID_SERIAL") or None
         self.package = cfg.get("package") or env.get("TLOU_PACKAGE") \
             or "com.daedalus.tlou.remastered.aotnative2"
