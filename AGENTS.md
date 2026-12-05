@@ -19,15 +19,16 @@ the user approves them; the commit names the upstream release it came from.
   starts the game
 - `gow3_pc/` — the port: native runtime (`src/`), Vulkan renderer (`gpu/`), third-party
   submodules
-- `ci/`, `tools/` — upstream's environment setup and TLOU validation scripts; reorganized
-  when the build tooling moves into the repo
+- `tools/` — build kit (`build/`), benchmark kit (`bench/`), adb wrapper (`dev/adb`), test
+  runner (`test.sh`), patch-table and validation modules
 - `docs/` — documentation
 
 ## Build and test
 
-The Nix build kit and benchmark kit are not in the repo yet; they move into `tools/` in a
-later cleanup step, with the build documentation. Unit tests that exist today:
-`android/aot/test_*.py`.
+Build with the Nix flake: `nix develop`, then `tools/build/env.sh` (once) and
+`tools/build/build.sh` — see `docs/BUILDING.md`. Rooted-device work (renderer swap,
+benchmark kit) is in `docs/DEVELOPMENT.md`. Tests: `tools/test.sh` runs the AOT, Android
+pipeline, runtime contract and launcher fps suites.
 
 ## Rules
 

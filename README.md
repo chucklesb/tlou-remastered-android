@@ -94,10 +94,10 @@ previous execution. Include the device, GPU, driver, game version and settings.
 
 ## Development
 
-The Android implementation and verified build workflow are in the
-[Android source tree](https://github.com/erickmendes22/tlou-remastered-android/tree/tlou-ui-approval-log32-20261105). See the [Android build guide](android/README.md).
-The repository's historical Windows code remains available; it is not the APK
-build procedure. Documentation changes alone do not require generating an APK.
+Building: [docs/BUILDING.md](docs/BUILDING.md). Working on a rooted device (renderer swap,
+benchmark kit): [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). The repository's historical
+Windows code remains available; it is not the APK build procedure. Documentation changes
+alone do not require generating an APK.
 
 ## Credits and license
 
