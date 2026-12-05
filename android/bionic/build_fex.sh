@@ -41,5 +41,6 @@ cmake -S "$fex" -B "$output/fex" -G Ninja \
 cmake --build "$output/fex" --target gow3cpu --parallel "${TLOU_JOBS:-2}"
 mkdir -p "$output/lib"
 cp "$output/fex/libgow3cpu.so" "$output/lib/libgow3cpu.so"
-cp "$ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$output/lib/"
+# An NDK installed read-only (nix store) yields a read-only copy; -f replaces it on a rebuild.
+cp -f "$ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$output/lib/"
 echo "Built TLOU guest CPU FEX bridge (without TLOU GPU or APK): $output/lib/libgow3cpu.so"

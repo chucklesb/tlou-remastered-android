@@ -20,7 +20,8 @@ if [[ ${1:-} != --link-only ]]; then
     bash android/bionic/build_aot_cpu.sh
     mkdir -p "$out/lib"
     cp "$out/aot-backend/libgow3cpu.so" "$out/lib/libgow3cpu.so"
-    cp "$ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$out/lib/"
+    # An NDK installed read-only (nix store) yields a read-only copy; -f replaces it on a rebuild.
+    cp -f "$ndk/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/aarch64-linux-android/libc++_shared.so" "$out/lib/"
   else
     bash android/bionic/build_fex.sh
   fi
