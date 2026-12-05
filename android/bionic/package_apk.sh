@@ -40,11 +40,9 @@ stage="$out/apk-jni/arm64-v8a"
 assets="$out/apk-assets/runtime"
 # The original v0.1.1 full-native workflow calls this packager after it has
 # built Bionic, FEX linkage, Vulkan, Python and the PKG tools. Keep that job
-# hierarchy untouched. Stage the mandatory v0.2.1 ARM64 engine here.
-if [[ ! -s "$out/apk-assets/runtime-aot/libgow3cpu.so" ||
-      ! -s "$out/apk-assets/runtime-aot/libbbcpu.so" ]]; then
-  bash android/bionic/build_aot_cpu.sh
-fi
+# hierarchy untouched. Stage the mandatory v0.2.1 ARM64 engine here. It takes
+# seconds to build, and rebuilding it keeps source changes out of stale APKs.
+bash android/bionic/build_aot_cpu.sh
 # Build the pinned, TLOU-patched TSO compiler from SOURCE in this same release
 # job when no verified archive is supplied. Never silently ship upstream
 # bb-recomp 1.3.0: it lacks the required TSO lowering.
