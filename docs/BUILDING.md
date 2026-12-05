@@ -21,7 +21,11 @@ nix develop                      # enters the build shell (SDK 35, NDK 29.0.1420
 - `./tools/build/build.sh --help`
 
 Outputs land in `out/android-bionic/`; the APK comes from `android/bionic/package_apk.sh`
-and ends up in `out/release/`.
+and ends up in `out/release/`. The package step refuses to finish without the TLOU
+development keystore at `out/android-bionic/experimental-development.jks`: signing with a
+different key would break updates, so until this project's own signing identity arrives
+(the package-ID step), the final signed APK step stays gated while everything before it
+builds.
 
 The source tree defaults to the repo root (`TLOU_SRC` overrides it), so the same scripts work
 against a checked-out worktree for A/B builds.
