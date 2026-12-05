@@ -43,18 +43,6 @@ public:
         return *instance;
     }
 
-    /// Returns the current physical device
-    /// gow3: device features the temporal upscaler reports as enabled.
-    bool IsStorageImageWriteWithoutFormatEnabled() const {
-        return features.shaderStorageImageWriteWithoutFormat;
-    }
-    bool IsShaderFloat16Enabled() const {
-        return vk12_features.shaderFloat16;
-    }
-    bool IsSubgroupSizeControlEnabled() const {
-        return vk13_features.subgroupSizeControl;
-    }
-
     /// Largest VkBuffer the driver allows (2 GiB on AMD's Windows driver).
     u64 GetMaxBufferSize() const {
         return vk13_props.maxBufferSize;

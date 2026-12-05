@@ -19,7 +19,6 @@ struct QueueDump {
 class DebugStateImpl {
 public:
     using CsState = AmdGpu::ComputeProgram;
-    bool is_using_fsr{};
     void IncFlipFrameNum() {}
     void IncDrawCall() noexcept {}
     void IncDispatch() noexcept {}

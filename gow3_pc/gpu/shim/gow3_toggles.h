@@ -51,14 +51,9 @@ enum : std::uint64_t {
     SceneAttachmentsOnly = 1ull << 47,
     SampleSceneProxies = 1ull << 48,
     OrderedGuestWrites = 1ull << 49,
-    SceneHalfRes = 1ull << 50, ///< live scaling also reduces the 960x540 post targets
     UpdateImageFastPath = 1u << 30,
-    SceneMipBias = 1ull << 57, ///< negative LOD bias of G-buffer samplers at reduced scene sizes
-    /// One upscaler frame start per frame (for a game that draws twice into its display buffer).
+    /// One frame start per frame (for a game that draws twice into its display buffer).
     OneFrameStart = 1ull << 59,
-    /// Upscaler jitter for the full-screen passes in GOW3_JITTER_PS (the sun shadow pass).
-    FullScreenPassJitter = 1ull << 60,
-    // Bits 20-29 are used as raw debug toggles by the camera/object motion and the upscaler.
 };
 inline bool Disabled(std::uint64_t bit) {
     return (__atomic_load_n(&runtime_disabled_optimizations, __ATOMIC_RELAXED) & bit) != 0;
