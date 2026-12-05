@@ -1,6 +1,6 @@
 // memhog: holds N MiB of touched, locked anonymous memory until killed. Used by bench.py to bring
 // MemAvailable down to an 8 GB-device level (approximation: zram size and kernel thresholds differ).
-// Build (inside `nix develop` in tlou-build): see bench/README.md.
+// Build (inside `nix develop` in the repo root): see tools/bench/bench.py build-memhog.
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
