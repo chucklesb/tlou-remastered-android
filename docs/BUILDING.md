@@ -52,8 +52,12 @@ binaries.
 (`android/aot/test_*.py`), the Android pipeline tests (`android/tests/`), the runtime
 contract harness (`android/bionic/test_runtime_contracts.sh`) and the launcher fps tests
 (`android/bionic/test_fps.sh`). `tools/test.sh --gradle` also runs the launcher's Gradle
-unit tests and lint. The native and contract suites compile C on the host, so run inside
-`nix develop` after `env.sh`, or with a system toolchain.
+unit tests and lint. When the conda env from `env.sh` exists, the suites run on its python
+and toolchain; install `unicorn==2.1.4` into it once
+(`tools/build/.deps/env/bin/python3 -m pip install unicorn==2.1.4`). Run the suites inside
+`nix develop` (`nix develop --command bash tools/test.sh`): the native and contract suites
+compile C on the host, and the AOT probe-compile test skips when no C++ compiler is on
+PATH, which the build shell guarantees.
 
 Individual checks from the validation set:
 

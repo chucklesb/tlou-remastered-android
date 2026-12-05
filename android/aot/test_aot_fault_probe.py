@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -46,7 +47,9 @@ int main() {
 
 class FaultProbeTests(unittest.TestCase):
     def test_recorder_compiles_without_game_and_caps_output(self):
-        cxx=shutil.which("clang++") or shutil.which("g++")
+        # The activated toolchain's CXX (conda/CI) first: newer system compilers reject the
+        # probe's (void)write() discard under -Werror (gcc 15 warn_unused_result).
+        cxx=os.environ.get("CXX") or shutil.which("clang++") or shutil.which("g++")
         if not cxx:
             self.skipTest("No C++20 compiler")
         self.assertIn("TLOU AOT fault entry",port.FATAL_SIGNAL_PROBE)

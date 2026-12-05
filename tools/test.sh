@@ -1,11 +1,20 @@
 #!/usr/bin/env bash
 # Runs the repo's test suites from the repo root (see docs/BUILDING.md).
-#   tools/test.sh          python + contract + launcher fps suites
-#   tools/test.sh --gradle also the launcher's Gradle unit tests and lint (gradle on PATH)
-# The native and contract suites compile C on the host and need a C compiler in PATH:
-# run inside `nix develop` (after tools/build/env.sh) or with a system toolchain.
+#   nix develop --command bash tools/test.sh            the documented way
+#   tools/test.sh --gradle   also the launcher's Gradle unit tests and lint (gradle on PATH)
+# Run inside `nix develop`: the native and contract suites compile C on the host, and the
+# AOT probe-compile test skips when no C++ compiler is on PATH (the build shell has none).
 set -u
 cd "$(dirname "$0")/.." || exit 1
+
+# Prefer the conda env (tools/build/.deps/env, made by tools/build/env.sh): its python has
+# unicorn (pip install unicorn==2.1.4 into it once) and its gcc/g++ build the probes the
+# AOT and pipeline tests compile.
+if [[ -x tools/build/.deps/env/bin/python3 ]]; then
+    . tools/build/activate.sh
+    tlou_activate tools/build/.deps/env
+fi
+py=python3
 
 fail=0
 run() {
@@ -17,8 +26,8 @@ run() {
     fi
 }
 
-run "AOT unit tests" python3 -m unittest discover -s android/aot
-run "Android pipeline tests" python3 -m unittest discover -s android/tests
+run "AOT unit tests" "$py" -m unittest discover -s android/aot
+run "Android pipeline tests" "$py" -m unittest discover -s android/tests
 run "Runtime contract tests" bash android/bionic/test_runtime_contracts.sh
 run "Launcher fps tests" bash android/bionic/test_fps.sh
 
