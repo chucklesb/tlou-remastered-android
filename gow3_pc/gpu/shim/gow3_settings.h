@@ -16,11 +16,7 @@
 
 namespace Gow3Settings {
 
-enum Upscaler : int { UpscalerOff = 0, UpscalerCount };
-
 struct Values {
-    std::atomic<int> upscaler{UpscalerOff};
-    std::atomic<bool> object_motion{true};
     std::atomic<bool> show_fps{false};
     /// Performance overlay (gow3_perf_stats.h): items shown, font size and background opacity
     /// in percent, corner (0 top left, 1 top right, 2 bottom left, 3 bottom right), layout
@@ -88,8 +84,6 @@ struct Values {
     /// The game's own draw distances in percent (src/runtime_gamesettings.c, not located yet):
     /// object fade distance, sun and point/spot light shadow distances.
     std::atomic<int> fade_distance{100}, sun_shadow_distance{100}, light_shadow_distance{100};
-
-    bool startup_object_motion = true;
 };
 
 Values& Get();
@@ -113,6 +107,5 @@ using KeyValues = std::vector<std::pair<std::string, std::string>>;
 KeyValues Current();
 void Save();
 
-const char* UpscalerName(int upscaler);
 
 } // namespace Gow3Settings

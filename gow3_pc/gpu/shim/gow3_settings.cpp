@@ -112,15 +112,7 @@ void Set(Values& v, const std::string& key, const std::string& value) {
             return;
         }
     }
-    if (key == "upscaler") {
-        for (int u = 0; u < UpscalerCount; ++u) {
-            if (value == UpscalerName(u)) {
-                v.upscaler = u;
-            }
-        }
-    } else if (key == "object_motion") {
-        v.object_motion = i != 0;
-    } else if (key == "show_fps") {
+    if (key == "show_fps") {
         v.show_fps = i != 0;
     } else if (key == "display_mode") {
         v.display_mode = Gow3Graphics::ParseDisplayMode(value);
@@ -223,7 +215,6 @@ void Load() {
     }
     // Environment overrides (scripts, A/B tests).
     const std::pair<const char*, const char*> env_keys[] = {
-        {"GOW3_OBJECT_MOTION", "object_motion"},
         {"GOW3_ASYNC_SHADERS", "async_shaders"},      {"GOW3_DEFERRED_READBACK", "deferred_readback"},
         // Mobile FPS unlock must update the same live VSync state used by
         // VideoOutDriver::paced_period, not just the Android present client.
@@ -243,7 +234,6 @@ void Load() {
             Set(v, key, value);
         }
     }
-    v.startup_object_motion = v.object_motion;
     v.startup_render_resolution = v.render_resolution;
     v.startup_engine_fps = v.engine_fps;
     const char* applied = std::getenv("GOW3_ENGINE_FPS");
@@ -305,8 +295,7 @@ KeyValues Current() {
     const auto& v = Get();
     std::string text;
     Append(text,
-                 "upscaler=%s\nobject_motion=%d\nshow_fps=%d\n",
-                 UpscalerName(v.upscaler), int(v.object_motion.load()), int(v.show_fps.load()));
+                 "show_fps=%d\n", int(v.show_fps.load()));
     Append(text,
                  "overlay_fps=%d\noverlay_frametime=%d\noverlay_upscaler=%d\noverlay_gpu=%d\n"
                  "overlay_cpu=%d\noverlay_ram=%d\noverlay_vram=%d\noverlay_scale=%d\noverlay_corner=%d\n"
@@ -375,12 +364,6 @@ void Save() {
     std::fputs(text.c_str(), file);
     std::fclose(file);
     synced = ours;
-}
-
-
-const char* UpscalerName(int upscaler) {
-    static constexpr const char* names[UpscalerCount] = {"off"};
-    return names[std::clamp(upscaler, 0, UpscalerCount - 1)];
 }
 
 } // namespace Gow3Settings
