@@ -30,7 +30,6 @@
         includeSources = false;
       };
       sdk = "${android.androidsdk}/libexec/android-sdk";
-      here = builtins.toString ./.;
     in {
       # NoCC: keep Nix's own C compiler and its NIX_CFLAGS/NIX_LDFLAGS out of the environment,
       # so CMake uses the conda toolchain (host) and the NDK (Android), as in CI.
@@ -52,10 +51,12 @@
           export ANDROID_NDK_HOME=$TLOU_NDK
           export JAVA_HOME=${pkgs.jdk17.home}
           export TLOU_JOBS=''${TLOU_JOBS:-14}
+          # The repo path at runtime (the flake source is a store copy; ./$PWD are the real tree).
           # Keep conda and Rust state inside tools/build/.deps/, not in ~/ or the repo root.
-          export MAMBA_ROOT_PREFIX=${here}/tools/build/.deps/mamba
-          export RUSTUP_HOME=${here}/tools/build/.deps/rustup
-          export CARGO_HOME=${here}/tools/build/.deps/cargo
+          export TLOU_REPO=$(git rev-parse --show-toplevel 2>/dev/null || echo "''${PWD}")
+          export MAMBA_ROOT_PREFIX=$TLOU_REPO/tools/build/.deps/mamba
+          export RUSTUP_HOME=$TLOU_REPO/tools/build/.deps/rustup
+          export CARGO_HOME=$TLOU_REPO/tools/build/.deps/cargo
           export PATH=$CARGO_HOME/bin:$PATH
           echo "TLOU build shell: NDK $TLOU_NDK, JDK 17, jobs $TLOU_JOBS"
         '';
