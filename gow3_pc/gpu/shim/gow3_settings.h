@@ -21,7 +21,7 @@ struct Values {
     /// Performance overlay (gow3_perf_stats.h): items shown, font size and background opacity
     /// in percent, corner (0 top left, 1 top right, 2 bottom left, 3 bottom right), layout
     /// (0 one line, 1 one item per line). menu_tab: the menu's last tab.
-    std::atomic<unsigned> overlay_items{7};
+    std::atomic<unsigned> overlay_items{3};
     std::atomic<int> overlay_scale{100}, overlay_corner{1}, overlay_opacity{50}, overlay_layout{0};
     std::atomic<int> menu_tab{0};
     std::atomic<float> red_orb_multiplier{1.0f};
@@ -41,14 +41,6 @@ struct Values {
     std::atomic<bool> vsync{true};
     std::atomic<int> fps_limit{60};
     std::atomic<bool> async_shaders{true};
-    std::atomic<bool> fsr1{false};
-    std::atomic<bool> rcas{true};
-    std::atomic<int> rcas_strength{75};
-    /// Set by the presenter: sharpening ran on the last frame (it needs FSR 1 when the game's
-    /// image is smaller than the window).
-    std::atomic<bool> rcas_applied{false};
-    /// Set by the presenter: the game's image and the window it is shown in, in pixels.
-    std::atomic<int> image_width{0}, image_height{0}, window_width{0}, window_height{0};
     std::atomic<int> frames_queued{1};
     // Startup: run.py turns them into patches and environment variables; "Apply and restart".
     std::atomic<int> render_resolution{0};

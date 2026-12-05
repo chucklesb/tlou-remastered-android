@@ -372,10 +372,6 @@ public final class GameActivity extends Activity {
             env.put("GOW3_GPU_USER_DIR",state.getAbsolutePath());
             env.put("TLOU_FRAME_SUMMARY","1");
             env.put("GOW3_VSYNC","1");
-            // Desktop temporal injections target updated game shaders. Keep the
-            // original render path until those hashes are validated on Android.
-            env.put("GOW3_FSR1","0");
-            env.put("GOW3_RCAS","0");
             PortSettings.environment(this,env,nativeAot==null?null:nativeAot.compiledResolution);
             // Use the physical RAM class only for launch-time cache retention.
             // Never shrink the emulated PS4 direct-memory pool: it is sparsely
