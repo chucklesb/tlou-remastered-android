@@ -8,6 +8,7 @@
 set -euo pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
+. "$root/tools/dev/prefer-wsl-adb.sh"
 envf=$root/tools/local.env
 [[ -f $envf ]] && . "$envf"
 export ANDROID_SERIAL=${TLOU_SERIAL:-${ANDROID_SERIAL:-}}

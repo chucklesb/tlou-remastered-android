@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # adb for WSL hosts whose device is attached to Windows: runs Windows'
 # adb.exe (the one server that owns the USB device) and turns local paths
-# into Windows paths. Linked onto PATH as `adb` (~/.local/bin/adb -> this file).
+# into Windows paths. The build shell and the bench scripts put it on PATH on WSL
+# (prefer-wsl-adb.sh); link it as `adb` somewhere on PATH to use it elsewhere.
 #
 #   adb devices
 #   adb push out/harness/x.AppImage /data/local/tmp/

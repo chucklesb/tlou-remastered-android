@@ -26,10 +26,11 @@ Keep the controller on, the device on USB, and the same fan/performance mode for
 benchmark. Don't touch the device during runs.
 
 ## One adb only
-The kit calls `adb` (the `tools/dev/adb` wrapper), which uses the SDK's `platform-tools/adb.exe`
-set in `tools/local.env`. scrcpy bundles a different adb build. Two adb versions restart each
-other's server, which drops every connection, including a running benchmark. Don't use scrcpy,
-or another adb, while a benchmark runs.
+On WSL the kit uses the `tools/dev/adb` wrapper by itself, which runs Windows' `adb.exe` (see
+[DEVELOPMENT.md](../../docs/DEVELOPMENT.md#adb)); elsewhere it uses the `adb` on PATH. scrcpy
+bundles a different adb build. Two adb versions restart each other's server, which drops every
+connection, including a running benchmark. Don't use scrcpy, or another adb, while a benchmark
+runs.
 
 ## Steps (from WSL, in the repo root)
 ```sh

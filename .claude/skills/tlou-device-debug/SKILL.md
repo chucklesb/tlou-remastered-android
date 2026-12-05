@@ -26,12 +26,15 @@ Human-facing device setup is `docs/DEVELOPMENT.md`; bench details are in `tools/
 
 ## Machine settings and ground rules
 
-- `tools/local.env` (git-ignored; template `tools/local.env.example`) holds `ADB` (the Windows
-  `adb.exe`), `TLOU_SERIAL`, `TLOU_PACKAGE`, `TLOU_REF_LIB` (the swap interface reference) and
-  optionally `TLOU_SHOTS`. `CLAUDE.local.md` documents the machine.
-- **One adb only:** `tools/dev/adb` (linked as `adb` on PATH) runs the Windows SDK's `adb.exe`,
-  which owns the one server the device is attached to. Never use scrcpy's adb: two versions
-  restart each other's server and drop every connection, including a running benchmark.
+- `tools/local.env` (git-ignored; template `tools/local.env.example`) holds `TLOU_SERIAL`,
+  `TLOU_PACKAGE`, `TLOU_REF_LIB` (the swap interface reference) and optionally `TLOU_SHOTS` and
+  `ADB` (the Windows `adb.exe`, if it is not found automatically). `CLAUDE.local.md` documents
+  the machine.
+- **One adb only:** on WSL, `tools/dev/adb` runs the Windows SDK's `adb.exe`, which owns the one
+  server the device is attached to. The build shell and the bench scripts put it first on PATH
+  (`tools/dev/prefer-wsl-adb.sh`), ahead of the Nix SDK's Linux `adb`. Never use scrcpy's adb:
+  two versions restart each other's server and drop every connection, including a running
+  benchmark.
 - The wrapper gives `adb.exe` no stdin unless stdin is a terminal, the command is `exec-in`, or
   `ADB_STDIN=1` is set. Set `ADB_STDIN=1` only when piping into `adb shell`.
 - Transfer files and binaries with `adb pull`/`adb push` and check sha256 on both ends;

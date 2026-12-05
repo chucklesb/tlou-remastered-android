@@ -6,15 +6,28 @@ setup below was built and tested on an AYN Odin 2 Portal.
 ## Machine settings
 
 `tools/local.env` (git-ignored; template in `tools/local.env.example`) holds the
-machine-specific values: the Windows adb.exe path, the device serial, the installed package,
-the screenshot folder and the swap interface reference. The bench and swap scripts read it;
-`CLAUDE.local.md` documents the same machine for agents.
+machine-specific values: the device serial, the installed package, the screenshot folder, the
+swap interface reference and, if needed, the Windows adb.exe path. The bench and swap scripts
+read it; `CLAUDE.local.md` documents the same machine for agents.
 
-adb goes through the `tools/dev/adb` wrapper (linked onto PATH as `adb`): it runs the
-Windows SDK's adb.exe, which owns the one adb server that the USB device is attached to, and
-converts WSL paths for push/pull/install. **One adb only** — scrcpy bundles a different adb
-build, and two versions restart each other's server, dropping every connection including a
-running benchmark.
+## adb
+
+On WSL the USB device is attached to Windows, so adb goes through the `tools/dev/adb`
+wrapper: it runs Windows' `adb.exe`, which owns the one adb server, and converts WSL paths
+for push/pull/install. It needs Google's Platform-Tools installed on Windows, and finds
+`adb.exe` on PATH or in the default SDK folder (otherwise set `ADB` in `tools/local.env`).
+
+The build shell and the bench and swap scripts put the wrapper first on PATH themselves
+(`tools/dev/prefer-wsl-adb.sh`). To use it from any other shell, link it as `adb`:
+
+```sh
+ln -s "$PWD/tools/dev/adb" ~/.local/bin/adb
+```
+
+On native Linux, and on WSL without a Windows `adb.exe`, the `adb` on PATH is used.
+
+**One adb only** — scrcpy bundles a different adb build, and two versions restart each
+other's server, dropping every connection including a running benchmark.
 
 ## Swapping the renderer
 

@@ -2,11 +2,12 @@
 # Install a rebuilt libgow3gpu.so into the installed app (rooted device), after checking that its
 # interface matches the original. Run from WSL:
 #   bash tools/bench/swap_lib.sh [path/to/libgow3gpu.so]
-# Machine settings (package, serial, reference lib) come from tools/local.env; adb is the
-# tools/dev/adb wrapper. Never mix adb versions (see docs/DEVELOPMENT.md).
+# Machine settings (package, serial, reference lib) come from tools/local.env. On WSL, adb is
+# the tools/dev/adb wrapper. Never mix adb versions (see docs/DEVELOPMENT.md).
 set -euo pipefail
 here=$(cd -- "$(dirname -- "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
+. "$root/tools/dev/prefer-wsl-adb.sh"
 envf=$root/tools/local.env
 [[ -f $envf ]] && . "$envf"
 lib=${1:-$root/out/android-bionic/lib/libgow3gpu.so}

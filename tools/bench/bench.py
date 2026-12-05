@@ -58,12 +58,19 @@ def winpath(path):
                           check=True).stdout.strip()
 
 
+def default_adb():
+    """`adb` as the other bench scripts resolve it: the repo's wrapper on WSL, else PATH's."""
+    helper = ROOT / "tools" / "dev" / "prefer-wsl-adb.sh"
+    r = subprocess.run(["bash", "-c", '. "$1"; command -v adb', "bash", str(helper)],
+                       capture_output=True, text=True)
+    return r.stdout.strip() or "adb"
+
+
 class Device:
     def __init__(self, cfg):
         env = local_env()
-        # The tools/dev/adb wrapper by default: it resolves the Windows adb.exe from
-        # tools/local.env (ADB) and keeps the one-adb-server rule (a matrix may override).
-        self.exe = cfg.get("adb_exe") or "adb"
+        # On WSL the wrapper keeps the one-adb-server rule (a matrix may override).
+        self.exe = cfg.get("adb_exe") or default_adb()
         self.serial = cfg.get("serial") or env.get("ANDROID_SERIAL") or None
         self.package = cfg.get("package") or env.get("TLOU_PACKAGE") \
             or "com.daedalus.tlou.remastered.aotnative2"

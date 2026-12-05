@@ -58,6 +58,10 @@
           export RUSTUP_HOME=$TLOU_REPO/tools/build/.deps/rustup
           export CARGO_HOME=$TLOU_REPO/tools/build/.deps/cargo
           export PATH=$CARGO_HOME/bin:$PATH
+          # On WSL, keep the Android SDK's Linux adb from shadowing the Windows wrapper.
+          if [ -f "$TLOU_REPO/tools/dev/prefer-wsl-adb.sh" ]; then
+            . "$TLOU_REPO/tools/dev/prefer-wsl-adb.sh"
+          fi
           echo "TLOU build shell: NDK $TLOU_NDK, JDK 17, jobs $TLOU_JOBS"
         '';
       };
