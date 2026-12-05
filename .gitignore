@@ -9,6 +9,7 @@
 # Internal docs and machine-specific settings stay local.
 /docs/internal/
 /CLAUDE.local.md
+/.claude/settings.local.json
 
 # Native build output and dependencies
 /out/
@@ -25,6 +26,7 @@
 /tools/bench/results/
 /tools/bench/snapshots/
 /tools/bench/shots/
+/tools/bench/device/memhog
 
 # Android and Gradle
 /android-launcher/.gradle/
