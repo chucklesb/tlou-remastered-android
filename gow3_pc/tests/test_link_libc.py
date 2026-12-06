@@ -7,7 +7,17 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import link_libc
-from test_probe import package
+
+
+def package(code, relocs=(), names=(), capabilities=None):
+    image = code.ljust(4096, b'\0')
+    header = struct.pack('<8sQQQQQ', b'G3PROBE1' if capabilities is None else b'G3PROBE2',
+                         len(image), 0, 1, len(relocs), len(names))
+    if capabilities is not None:
+        header += struct.pack('<Q', capabilities)
+    segment = struct.pack('<QQQ', 0, len(image), 5)
+    return (header + segment + b''.join(n.encode().ljust(128, b'\0') for n in names)
+            + b''.join(struct.pack('<QQqq', *r) for r in relocs) + image)
 
 
 class LinkTests(unittest.TestCase):

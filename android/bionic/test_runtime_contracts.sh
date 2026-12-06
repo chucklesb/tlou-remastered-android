@@ -448,3 +448,48 @@ g++ -std=c++20 -O2 -UNDEBUG -Wall -Wextra -Werror gow3_pc/tests/test_tlou_qualco
 # Qualcomm structural fallback: combined multiply and shared-memory legalization.
 g++ -std=c++20 -O2 -UNDEBUG -Wall -Wextra -Werror gow3_pc/tests/test_tlou_qualcomm_legalize.cpp -o "$test_dir/qualcomm-legalize"
 "$test_dir/qualcomm-legalize"
+
+# Host-level guards that only need the checked-in shim and headers. GPU-only tests
+# (buffer descriptor with a real Vulkan device, Vulkan driver fallback), tests that
+# need host boost/fmt/xxhash packages and the ARM64 litmus tests stay out of this
+# suite so it runs unchanged in a bare `nix develop`.
+g++ -std=c++20 -O2 -UNDEBUG -Wall -Wextra -Werror -pthread \
+  -I gow3_pc/gpu/shim -I gow3_pc/gpu/shadps4 \
+  gow3_pc/tests/test_draw_pipe_busy_sample.cpp -o "$test_dir/draw-pipe-busy"
+"$test_dir/draw-pipe-busy" --correctness-only
+
+g++ -std=c++20 -O2 -UNDEBUG -Wall -Wextra -Werror -pthread \
+  -I gow3_pc/gpu/shim -I gow3_pc/gpu/shadps4 \
+  gow3_pc/tests/test_tlou_host_copy_wait.cpp -o "$test_dir/host-copy-wait"
+"$test_dir/host-copy-wait"
+
+g++ -std=c++20 -O2 -UNDEBUG -Wall -Wextra -Werror -pthread \
+  -I gow3_pc/gpu/shim -I gow3_pc/gpu/shadps4 \
+  gow3_pc/tests/test_tlou_adpf_thread_set.cpp -o "$test_dir/adpf-thread-set"
+"$test_dir/adpf-thread-set"
+
+g++ -std=c++20 -O2 -UNDEBUG -Wall -Wextra -Werror -pthread \
+  -I gow3_pc/gpu/shim -I gow3_pc/gpu/shadps4 \
+  gow3_pc/tests/test_tlou_buffer_descriptor_template.cpp -o "$test_dir/descriptor-template"
+"$test_dir/descriptor-template"
+
+g++ -std=c++20 -O2 -UNDEBUG -Wall -Wextra -Werror -pthread \
+  -I gow3_pc/gpu/shim -I gow3_pc/gpu/shadps4 \
+  gow3_pc/tests/test_tlou_eop_batch_policy.cpp -o "$test_dir/eop-batch-policy"
+"$test_dir/eop-batch-policy"
+
+g++ -std=c++20 -O2 -UNDEBUG -Wall -Wextra -Werror -pthread \
+  -I gow3_pc/gpu/shim -I gow3_pc/gpu/shadps4 \
+  gow3_pc/tests/test_tlou_readback_watch_gate.cpp -o "$test_dir/readback-watch-gate"
+"$test_dir/readback-watch-gate"
+
+for test in tlou_qualcomm_dead_int_decls tlou_qualcomm_float_compat tlou_qualcomm_image1d_compat; do
+  g++ -std=c++20 -O2 -UNDEBUG -Wall -Wextra -Werror -pthread \
+    -I gow3_pc/gpu/shim -I gow3_pc/gpu/shadps4 "gow3_pc/tests/test_${test}.cpp" -o "$test_dir/$test"
+  "$test_dir/$test"
+done
+
+# The native PID handoff has no GPU dependency.
+cc -std=c11 -O2 -Wall -Wextra -Werror -pthread \
+  gow3_pc/tests/test_tlou_native_pid_publish.c -o "$test_dir/native-pid-publish"
+"$test_dir/native-pid-publish"
