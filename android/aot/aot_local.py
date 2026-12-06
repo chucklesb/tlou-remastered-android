@@ -246,6 +246,170 @@ def known_switch_entries(boot: Path, eboot_sha: str) -> list[int]:
     return sorted(set(targets + second_targets))
 
 
+# ---- Generic switch recovery (all jump tables of one pattern, wherever the table lives) ----
+# bb-recomp (pinned 1.3.0) only reads a rel32 jump table up to the end of the jumping
+# function (src/jumptable.cpp: `stop = env.hi`), because Bloodborne keeps its tables in .text
+# right after the code. TLOU 1.11 keeps 383 of its 463 `cmp/ja/lea/movsxd/add/jmp` tables in
+# read-only data after the code, so the resolver reads 0 entries and leaves the switch
+# unresolved; cases reached only through the table are never lifted and stop the game when
+# they first run (+0x555e47, and the two hard-coded tables above). This pass finds every such
+# switch itself, checks each table against the function's .eh_frame range, and seeds every case
+# target as an extra entry (enterable through the dispatcher; the inline switch stays off).
+# TLOU_AOT_GENERIC_SWITCHES=0 turns it off. Dependency-free: the on-device Python has no
+# disassembler, so the one pattern is matched on its encodings.
+GENERIC_SWITCH_POLICY = "generic-rel32-switch-v1"
+GENERIC_SWITCH_MAX_CASES = 1024
+_LEA_RIP = re.compile(rb"[\x48\x4c]\x8d[\x05\x0d\x15\x1d\x25\x2d\x35\x3d]")
+
+
+def _eh_frame_index(img: bytes) -> tuple[list[int], list[int]] | None:
+    """Sorted function starts and FDE positions from .eh_frame_hdr (version 1, pcrel|sdata4
+    pointers, udata4 count, datarel|sdata4 table), found by its header bytes."""
+    pos = 0
+    while True:
+        h = img.find(b"\x01\x1b\x03\x3b", pos)
+        if h < 0:
+            return None
+        pos = h + 1
+        if h + 12 > len(img):
+            continue
+        count = struct.unpack_from("<I", img, h + 8)[0]
+        if not 1000 <= count <= 1_000_000 or h + 12 + 8 * count > len(img):
+            continue
+        pairs = struct.unpack_from(f"<{2 * count}i", img, h + 12)
+        locs = [h + pairs[2 * i] for i in range(count)]
+        if any(locs[i] > locs[i + 1] for i in range(count - 1)):
+            continue
+        return locs, [h + pairs[2 * i + 1] for i in range(count)]
+
+
+def _fde_range(img: bytes, index: tuple[list[int], list[int]], pc: int) -> tuple[int, int] | None:
+    """[start, end) of the FDE function holding pc; None when no FDE covers it (or the FDE does
+    not agree with the index)."""
+    import bisect
+    locs, fdes = index
+    i = bisect.bisect_right(locs, pc) - 1
+    if i < 0 or fdes[i] + 16 > len(img) or fdes[i] < 0:
+        return None
+    field = fdes[i] + 8                      # past the 4-byte length and the CIE pointer
+    lo = field + struct.unpack_from("<i", img, field)[0]
+    if lo != locs[i]:
+        return None
+    hi = lo + struct.unpack_from("<I", img, field + 4)[0]
+    return (lo, hi) if lo <= pc < hi else None
+
+
+def _cmp_imm_before(img: bytes, end: int) -> int | None:
+    """Immediate of a `cmp reg, imm` ending right at `end`: 83 /7 ib, 81 /7 id, 3d id (eax),
+    each with or without a REX prefix. None when there is none or it is negative."""
+    forms = ((3, 0x83, 1), (6, 0x81, 4), (5, 0x3D, 4))   # (length without REX, opcode, imm size)
+    for base_len, opcode, imm_size in forms:
+        for rex in (False, True):
+            s = end - base_len - (1 if rex else 0)
+            if s < 0:
+                continue
+            o = s + (1 if rex else 0)
+            if rex and img[s] & 0xF0 != 0x40:
+                continue
+            if img[o] != opcode:
+                continue
+            if opcode == 0x3D:
+                imm_at = o + 1
+            else:
+                if img[o + 1] & 0xF8 != 0xF8:    # modrm: register operand, /7
+                    continue
+                imm_at = o + 2
+            value = struct.unpack_from("<b" if imm_size == 1 else "<i", img, imm_at)[0]
+            return value if value >= 0 else None
+    return None
+
+
+def _match_switch(img: bytes, p: int) -> tuple[int, int, int, int] | None:
+    """Match `cmp ; ja ; lea base,[rip+d] ; movsxd off,[base+idx*4(+d8)] ; add ; jmp reg` around
+    the lea at p. Returns (jmp pc, table base, first entry address, case count)."""
+    if p + 7 > len(img):
+        return None
+    rex, modrm = img[p], img[p + 2]
+    base = ((rex >> 2) & 1) << 3 | (modrm >> 3) & 7
+    table_base = p + 7 + struct.unpack_from("<i", img, p + 3)[0]
+    q = p + 7
+    if q + 5 > len(img) or img[q] & 0xF8 != 0x48 or img[q + 1] != 0x63:      # movsxd r64, r/m32
+        return None
+    r2, m2, sib = img[q], img[q + 2], img[q + 3]
+    mod = m2 >> 6
+    if m2 & 7 != 4 or mod not in (0, 1) or sib >> 6 != 2:                  # [base+idx*4(+d8)]
+        return None
+    if (r2 & 1) << 3 | sib & 7 != base or (mod == 0 and sib & 7 == 5):
+        return None
+    if ((r2 >> 1) & 1) << 3 | (sib >> 3) & 7 == 4:                          # SIB "no index"
+        return None
+    loaded = ((r2 >> 2) & 1) << 3 | (m2 >> 3) & 7
+    disp8 = struct.unpack_from("<b", img, q + 4)[0] if mod == 1 else 0
+    q += 5 if mod == 1 else 4
+    if q + 3 > len(img) or img[q] & 0xF8 != 0x48 or img[q + 1] not in (0x01, 0x03) or img[q + 2] >> 6 != 3:
+        return None
+    r3, m3 = img[q], img[q + 2]
+    reg_f, rm_f = ((r3 >> 2) & 1) << 3 | (m3 >> 3) & 7, (r3 & 1) << 3 | m3 & 7
+    dst, src = (rm_f, reg_f) if img[q + 1] == 0x01 else (reg_f, rm_f)
+    if dst == src or {dst, src} != {loaded, base}:
+        return None
+    q += 3
+    jreg = 0
+    if q < len(img) and img[q] == 0x41:
+        jreg, q = 8, q + 1
+    if q + 2 > len(img) or img[q] != 0xFF or img[q + 1] & 0xF8 != 0xE0:     # jmp reg
+        return None
+    if jreg | img[q + 1] & 7 != dst:
+        return None
+    if p >= 2 and img[p - 2] == 0x77:                                       # ja rel8
+        cmp_end = p - 2
+    elif p >= 6 and img[p - 6] == 0x0F and img[p - 5] == 0x87:              # ja rel32
+        cmp_end = p - 6
+    else:
+        return None
+    bound = _cmp_imm_before(img, cmp_end)
+    if bound is None or bound + 1 > GENERIC_SWITCH_MAX_CASES:
+        return None
+    return q, table_base, table_base + disp8, bound + 1
+
+
+def _scan_switches(img: bytes, index) -> tuple[list[int], dict]:
+    """Every case target of every matched switch whose whole table lands in its function."""
+    targets: set[int] = set()
+    sites = rejected = 0
+    for m in _LEA_RIP.finditer(img):
+        found = _match_switch(img, m.start())
+        if not found:
+            continue
+        jmp_pc, table_base, first, count = found
+        if first < 0 or first + 4 * count > len(img):
+            rejected += 1
+            continue
+        frange = _fde_range(img, index, jmp_pc)
+        cases = [table_base + v for v in struct.unpack_from(f"<{count}i", img, first)]
+        if frange is None or not all(frange[0] <= t < frange[1] for t in cases):
+            rejected += 1
+            continue
+        sites += 1
+        targets.update(cases)
+    return sorted(targets), {"policy": GENERIC_SWITCH_POLICY, "sites": sites,
+                             "rejected": rejected, "targets": len(targets)}
+
+
+def generic_switch_entries(boot: Path) -> tuple[list[int], dict]:
+    """Case targets of every rel32 switch in the linked image (see the comment above)."""
+    if os.environ.get("TLOU_AOT_GENERIC_SWITCHES", "1") == "0":
+        return [], {"policy": "off (TLOU_AOT_GENERIC_SWITCHES=0)"}
+    size = check_boot(boot)["size"]
+    with boot.open("rb") as stream:
+        stream.seek(boot.stat().st_size - size)
+        img = stream.read(size)
+    index = _eh_frame_index(img)
+    if index is None:
+        return [], {"policy": GENERIC_SWITCH_POLICY, "error": "no .eh_frame_hdr index found"}
+    return _scan_switches(img, index)
+
+
 def verified_miss_entries(path: Path | None, image_size: int) -> list[int]:
     """Read only the compiler's genuine 'miss +hex' entries.
 
@@ -330,7 +494,8 @@ def prepare_granular_risk_file(boot: Path, eboot_sha: str, misses: Path | None,
 
 
 def prepare_extra_entries(boot: Path, eboot_sha: str, misses: Path | None,
-                          destination: Path) -> tuple[list[int], list[int]]:
+                          destination: Path,
+                          generic: list[int] | None = None) -> tuple[list[int], list[int]]:
     known = known_switch_entries(boot, eboot_sha)
     image_size = check_boot(boot)["size"]
     observed = (list(TLOU_111_WORKER_JUMP_TARGETS)
@@ -341,7 +506,11 @@ def prepare_extra_entries(boot: Path, eboot_sha: str, misses: Path | None,
     if any(target >= image_size for target in observed):
         raise ValueError("Validated 1.11 worker entry outside the linked image")
     missed = verified_miss_entries(misses, image_size)
-    entries = sorted(set(known + observed + missed))
+    # Generic switch recovery (generic_switch_entries): every case of every rel32 switch whose
+    # table lies outside its function, which pinned bb-recomp cannot read.
+    if generic and any(target >= image_size for target in generic):
+        raise ValueError("Generic switch case outside the linked image")
+    entries = sorted(set(known + observed + missed + list(generic or [])))
     if entries:
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text("".join(f"+0x{value:x}\n" for value in entries),
@@ -848,8 +1017,10 @@ def main(argv=None):
         # All 11 entries of the verified 1.11 scheduler switch are seeded at
         # once. This avoids repeated full recompilation as new cases execute.
         seed_file = aot / "verified-extra-entries.txt"
+        generic_targets, generic_stats = generic_switch_entries(staged)
+        print(f"generic switch recovery: {generic_stats}", flush=True)
         seed_targets, added_entries = prepare_extra_entries(
-            staged, digest, args.misses, seed_file)
+            staged, digest, args.misses, seed_file, generic_targets)
         granular_file = aot / "granular-risk-functions.txt"
         granular_hints = prepare_granular_risk_file(
             staged, digest, args.misses, granular_file)
@@ -899,6 +1070,7 @@ def main(argv=None):
                   "verified_111_entry_policy": (TLOU_111_ENTRY_POLICY
                       if digest in TLOU_111_SWITCH_SHA256S else ""),
                   "extra_entry_count": len(added_entries),
+                  "generic_switch_recovery": generic_stats,
                   "resume_enabled": "--resume" in command,
                   "full_rebuild_100": full_rebuild_100,
                   "linked_midcall_signature_matches": (
