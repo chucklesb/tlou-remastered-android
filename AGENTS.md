@@ -41,7 +41,7 @@ pipeline, runtime contract and launcher fps suites.
   | Build system, toolchain, CI | `docs/BUILDING.md` |
   | AOT compile pipeline | `docs/AOT.md` |
   | Supported devices and drivers | `docs/DEVICES.md` |
-  | Behaviour of any kind | `docs/internal/SPECIFICATION.md` |
+  | Behaviour not covered above | `docs/`, with a page for it |
 
   When a change touches an area with no doc yet, or it's unclear, list the stale docs and ask.
   A pre-commit check will enforce what a script can see (broken links, undocumented `GOW3_*`
@@ -55,10 +55,12 @@ pipeline, runtime contract and launcher fps suites.
   personal paths.
 - **Fix the port, not the device.** The target devices and their drivers are treated as
   stable; fixes go in our code. A workaround (a guess, a fallback, a device-specific path)
-  ships switched off behind a setting, and its entry in `docs/internal/WORKAROUNDS.md` says
-  what would replace it. Prefer one behaviour for every device over per-device exceptions.
-- **No bundled GPU drivers.** The app must work with the device's own driver; recommended
-  drivers are documented, and downloaded by the user if needed.
+  ships switched off behind a setting, and the workaround is recorded with what would
+  replace it. Prefer one behaviour for every device over per-device exceptions.
+- **Drivers ship with the app until the downloader replaces them.** The goal is no bundled
+  GPU drivers: the app works with the device's own driver, and recommended drivers are
+  documented and downloaded by the user. The current build still stages pinned Turnip
+  drivers; see `docs/DEVICES.md`.
 - **Measure before claiming.** Performance or stability claims come from the benchmark kit
   (several interleaved runs, the same scene); a fix for an intermittent bug needs a control
   run that still shows the bug.

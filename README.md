@@ -5,8 +5,8 @@ The game's x86-64 code is recompiled ahead of time to ARM64 on the device. A nat
 provides the PS4 system libraries, while rendering is handled by a Vulkan renderer derived
 from shadPS4.
 
-> **No game files are provided. DO NOT ASK** This repository and its APKs contain no game
-> data. You need **your own copy** of The Last of Us Remastered **and its 1.11 update**.
+> **No game files are provided. DO NOT ASK** The current tree and the APKs contain no game
+> files. You need **your own copy** of The Last of Us Remastered **and its 1.11 update**.
 > The game and all of its assets belong to Sony Interactive Entertainment and Naughty Dog.
 
 > **This is an unofficial project.** It is not affiliated with, endorsed by or supported by
@@ -98,7 +98,7 @@ exported from **About → Export logs**. See [USING](docs/USING.md#troubleshooti
 ## Contributing
 
 Contributions are welcome. Read [CONTRIBUTING](CONTRIBUTING.md) for the branch and commit
-style, tests and the device checklist, and [CODE_OF_CONDUCT](CODE_OF_CONDUCT.md) for the
+style, tests and the device checklist, and [CODE_OF_CONDUCT](docs/CODE_OF_CONDUCT.md) for the
 project's conduct expectations. Contributions are accepted under the project's license
 (GPL-2.0-or-later); no CLA or DCO is required.
 

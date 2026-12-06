@@ -23,7 +23,7 @@ have the right to contribute the code under that license.
 
 ## Code of conduct
 
-Participation is covered by [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+Participation is covered by [CODE_OF_CONDUCT.md](docs/CODE_OF_CONDUCT.md).
 
 ## Development setup
 

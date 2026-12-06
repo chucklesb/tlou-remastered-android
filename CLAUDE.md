@@ -5,7 +5,7 @@
 - Internal docs live in `docs/internal/` (git-ignored). The task list is `TASKS.md`: read it
   before starting work and keep it current when behaviour changes.
 - Work happens in small, numbered steps planned in `TASKS.md`, one step at a time.
-- The repo is private and Actions are disabled; nothing is pushed without asking, and CI
-  changes are asked for separately.
+- Nothing is pushed without asking, and CI or repository settings changes are asked for
+  separately.
 - Machine-specific settings live in `CLAUDE.local.md` and `tools/local.env` (both
   git-ignored).

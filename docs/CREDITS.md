@@ -29,6 +29,9 @@ Each keeps its own license, shipped with its source:
 - **AOT CPU engine:** [FEX-Emu](https://github.com/FEX-Emu/FEX), built as `libgow3cpu.so`.
 - **Vulkan drivers:** [Mesa / Turnip](https://gitlab.freedesktop.org/mesa/mesa) and
   [libadrenotools](https://github.com/bylaws/libadrenotools).
+- **Bundled Turnip drivers:** the pinned
+  [Adreno-Tools-Drivers](https://github.com/StevenMXZ/Adreno-Tools-Drivers) builds; their
+  URLs and SHA-256 digests are in `android/bionic/package_apk.sh`.
 - **Renderer libraries:** imgui, magic_enum, miniz, xbyak, sirit, half.
 - **Runtime and installer:** SDL3, FFmpeg, CPython, LibAtrac9 and the PKG extraction tools.
 
