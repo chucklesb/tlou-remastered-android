@@ -28,7 +28,9 @@ the user approves them; the commit names the upstream release it came from.
 Build with the Nix flake: `nix develop`, then `tools/build/env.sh` (once) and
 `tools/build/build.sh` — see `docs/BUILDING.md`. Rooted-device work (renderer swap,
 benchmark kit) is in `docs/DEVELOPMENT.md`. Tests: `tools/test.sh` runs the AOT, Android
-pipeline, runtime contract and launcher fps suites.
+pipeline, host unit, runtime contract and launcher fps suites. CI runs the same suites on
+pull requests and builds a signed APK for a draft release on `v*` tags; see
+`docs/BUILDING.md`.
 
 ## Rules
 

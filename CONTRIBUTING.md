@@ -47,8 +47,10 @@ nix develop --command bash tools/test.sh
 nix develop --command bash tools/test.sh --gradle   # also the launcher's unit tests and lint
 ```
 
-The AOT, Android pipeline, runtime contract and launcher fps suites must stay green. If you
-change Java code, run the Gradle suite as well.
+The AOT, Android pipeline, host unit, runtime contract and launcher fps suites must stay
+green. If you change Java code, run the Gradle suite as well. GitHub Actions runs the same
+suites on pull requests; tag pushes build the signed APK for a draft release. See
+[BUILDING](docs/BUILDING.md#ci-and-releases).
 
 ## What not to commit
 

@@ -1,8 +1,8 @@
 {
   # Build shell for local test builds of TLOU Android 0.2.1, mirroring the developer's CI
-  # (.github/workflows/tlou-native-apk.yml). Nix provides the toolchain; tools/build/env.sh
-  # creates the CI's own conda environment (tools/build/deps/environment.yml) for the native
-  # build libraries.
+  # (.github/workflows/ci.yml). Nix provides the toolchain; tools/build/env.sh creates the
+  # CI's own conda environment (tools/build/deps/environment.yml) for the native build
+  # libraries.
   #
   # Usage:  cd <repo root> && nix develop
   #         ./tools/build/env.sh     # once: conda env + tools/build/deps/setup-deps.sh + rust
@@ -37,10 +37,11 @@
         packages = with pkgs; [
           android.androidsdk
           jdk17
-          gradle # CI pins 8.14.3; AGP 8.10.1 needs >= 8.11.1
+          gradle # AGP 8.10.1 needs >= 8.11.1
           rustup
           micromamba
-          python312
+          # unicorn lets the host unit tests run the emitted ARM64 code without the conda env.
+          (python312.withPackages (ps: [ ps.unicorn ]))
           ccache cmake ninja
           git curl xz zstd unzip zip which file
         ];

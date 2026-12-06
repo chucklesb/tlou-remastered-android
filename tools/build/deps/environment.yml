@@ -40,3 +40,6 @@ dependencies:
   - spirv-headers
   - spirv-cross
   - xbyak
+  - pip
+  - pip:
+      - unicorn==2.1.4
