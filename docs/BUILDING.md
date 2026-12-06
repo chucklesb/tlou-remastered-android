@@ -1,9 +1,9 @@
 # Building
 
-Building needs a Linux x86-64 host, Android SDK/NDK, JDK 17 and Gradle. The Nix flake at the
-repo root provides all of them, plus the conda environment with the native build libraries.
-Game files are not needed to build; the APK ships the on-device preparation tools, and the
-user's own game files are prepared on the device.
+Building needs a Linux x86-64 host (WSL2 is supported), Android SDK/NDK, JDK 17 and Gradle.
+The Nix flake at the repo root provides all of them, plus the conda environment with the
+native build libraries. Game files are not needed to build; the APK ships the on-device
+preparation tools, and the user's own game files are prepared on the device.
 
 ## Nix build
 
@@ -45,9 +45,6 @@ bash android/bionic/build_pkg.sh
 python3 android/bionic/stage_tools.py
 bash android/bionic/package_apk.sh
 ```
-
-These are build steps, not instructions for players. Do not substitute another game's native
-binaries.
 
 ## Release signing
 
@@ -133,5 +130,5 @@ a matching title ID. Game files are neither test fixtures nor release artifacts.
 
 ## CI and releases
 
-CI and release workflows are not set up yet; they arrive with the CI step of the cleanup.
-Nothing here is published automatically.
+CI and release workflows are not set up yet. Nothing here is published automatically. See
+[CONTRIBUTING](../CONTRIBUTING.md) for the checks expected before a change is merged.

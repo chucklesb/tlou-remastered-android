@@ -8,7 +8,7 @@ setup below was built and tested on an AYN Odin 2 Portal.
 `tools/local.env` (git-ignored; template in `tools/local.env.example`) holds the
 machine-specific values: the device serial, the installed package, the screenshot folder, the
 swap interface reference and, if needed, the Windows adb.exe path. The bench and swap scripts
-read it; `CLAUDE.local.md` documents the same machine for agents.
+read it.
 
 ## adb
 
@@ -89,5 +89,9 @@ check navigation by eye.
   valid hits; its source audit is retained in the Android tree.
 - Automated tests and successful builds do not replace device regression tests.
 
-CPU translation uses FEX; the TLOU runtime, renderer, Android presenter and installer retain
-their respective source and third-party licensing obligations.
+The general device checklist expected for a contribution is in
+[CONTRIBUTING](../CONTRIBUTING.md#device-test-checklist).
+
+CPU translation uses bb-recomp, and the ARM64 CPU engine builds on FEX; the TLOU runtime,
+renderer, Android presenter and installer retain their respective source and third-party
+licensing obligations.
