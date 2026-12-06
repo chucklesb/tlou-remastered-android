@@ -10,15 +10,14 @@ Human-facing device setup is `docs/DEVELOPMENT.md`; bench details are in `tools/
 
 ## Installed packages and source
 
-- **New package:** `io.github.chucklesb.tlouremastered` (release-signed). It runs the current
+- **Package:** `io.github.chucklesb.tlouremastered` (release-signed). It runs the current
   `main` renderer: 2 MiB sparse blocks, cache 12/6, and the `gpu-env.txt` reader.
-- **Old package:** `com.daedalus.tlou.remastered.aotnative2` is still installed as a fallback. It
-  is debug-signed, so it cannot be updated with our release APK. Its renderer is the block2m
-  build (2 MiB fix, cache 11/5).
+- **No old package:** `com.daedalus.tlou.remastered.aotnative2` was uninstalled at the user's
+  request. Its saves are backed up at
+  `~/dev/kalama/backups/tlou-old-app-saves-20261205-215047.tgz`.
 - **Only `libgow3gpu.so` can be hot-swapped.** The launcher re-copies `tlou-probe` on every
-  launch, and runtime or launcher changes need an APK rebuild and reinstall. The new package is
-  release-signed, so a later build with the same key updates it in place; the old package cannot
-  be updated.
+  launch, and runtime or launcher changes need an APK rebuild and reinstall. The package is
+  release-signed, so a later build with the same key updates it in place.
 
 ## Machine settings and ground rules
 
@@ -77,11 +76,11 @@ bash tools/bench/swap_lib.sh [path/to/libgow3gpu.so]        # game must be close
 `swap_lib.sh` checks the interface against `TLOU_REF_LIB`, refuses while the game runs, root-copies
 the library with the right owner/mode/SELinux label and verifies the hash.
 
-`TLOU_REF_LIB` is the new package's installed renderer
+`TLOU_REF_LIB` is the package's installed renderer
 (`~/dev/kalama/backups/installed-libgow3gpu-newapp.so`). A bare `swap_lib.sh` installs
-`out/android-bionic/lib/libgow3gpu.so` into the new package, and the interface matches. Do not
-swap a `main` build into the old package: its reference expects the old `libvulkan.so` entry and
-the check refuses. The old package keeps its block2m renderer for fallback. The build log is
+`out/android-bionic/lib/libgow3gpu.so` into the package, and the interface matches. There is no
+old package to fall back to; the old block2m renderer is kept at
+`~/dev/kalama/backups/libgow3gpu-block2m-82efa990.so` for reference. The build log is
 `tools/build/logs/gpu.log`.
 
 ## `gpu-env.txt` overrides
@@ -91,7 +90,7 @@ Path `files/tlou/gpu-env.txt` (owner = app uid, mode 600, SELinux context copied
 back the old one (the bench kit does this per run). It accepts `GOW3_*`, `TU_*`, `FD_*` and
 `MESA_*` keys, and each applied line is logged as `GPU: gpu-env.txt override key=value`.
 
-- **The new package and `main` read the file**; the old block2m renderer reads it too.
+- **The package and `main` read the file.**
 - **Arena:** 2 MiB sparse blocks are built in (the fault fix). `GOW3_SPARSE_BLOCK_KB=2048` is the
   same, `16` restores the faulting behavior. `GOW3_DENSE_ARENAS=1` is a manual escape hatch, not
   the fix; `GOW3_DENSE_ARENA_PAGE_MB=16|32|64` and `GOW3_ARENA_PAGE_MB` set page sizes.
