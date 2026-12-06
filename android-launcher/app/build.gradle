@@ -42,10 +42,10 @@ def tlouReleaseSigningConfigured = tlouReleaseStoreFile != null &&
         tlouReleaseKeyPassword != null
 
 android {
-    namespace 'ro.cobrabm.fexdroid'
+    namespace 'io.github.chucklesb.tlouremastered'
     compileSdk 35
     defaultConfig {
-        applicationId 'com.daedalus.tlou.remastered'
+        applicationId 'io.github.chucklesb.tlouremastered'
         minSdk 30
         // Android 10/11 allow execution of extracted native payload in app-private files
         // for legacy target SDK. Keep separate from SDK version for compilation.
@@ -53,8 +53,8 @@ android {
         versionCode 201
         versionName '0.2.1'
     }
-    // Reuse the same keystore as the previous TSO experimental APK.
-    // No new debug key may be generated for an update.
+    // Debug builds use the machine's debug keystore. Release builds use the
+    // project's release keystore; without its credentials the APK stays unsigned.
     signingConfigs {
         debug {
             storeFile file(System.getProperty('user.home') + '/.android/debug.keystore')
@@ -79,11 +79,10 @@ android {
                 signingConfig signingConfigs.release
             }
         }
-        // Experimental debug builds use a separate package/signing identity;
-        // never replace the user's stable signed installation or its saves.
+        // The debug package installs beside the release app, so it cannot
+        // replace the release app's data or saves.
         debug {
-            applicationIdSuffix '.aotnative2'
-            // Keep the AOTNative v2 app ID and signing certificate, but show only 0.2.1.
+            applicationIdSuffix '.debug'
             signingConfig signingConfigs.debug
         }
     }

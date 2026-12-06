@@ -40,7 +40,7 @@ seed = 11                 # order of variants inside each repetition block is sh
 
 [[mode]]
 name = "r2-defaults"
-env = { GOW3_VULKAN_DRIVER = "/data/user/0/com.daedalus.tlou.remastered.aotnative2/files/drivers/8d30be022582d0c03b1918c019540491d00439e14e9e5e1359fe0bb19004f781/libvulkan_freedreno.so" }
+env = { GOW3_VULKAN_DRIVER = "/data/user/0/io.github.chucklesb.tlouremastered/files/drivers/8d30be022582d0c03b1918c019540491d00439e14e9e5e1359fe0bb19004f781/libvulkan_freedreno.so" }
 
 [[fps]]
 name = "uncapped"

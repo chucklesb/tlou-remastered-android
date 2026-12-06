@@ -3,7 +3,7 @@ import pathlib
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SETTINGS = ROOT / "android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java"
+SETTINGS = ROOT / "android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/PortSettings.java"
 RASTER = ROOT / "gow3_pc/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp"
 BUFFER = ROOT / "gow3_pc/gpu/shadps4/video_core/buffer_cache/buffer_cache.cpp"
 

@@ -5,7 +5,7 @@
 # Bounded size: logcat rotates at 10 MiB x 5 files, the kernel log is capped at 200 MiB, and the
 # game log copy is one file per game process (the game rotates its own log on every launch).
 out=$1
-pkg=${TLOU_PKG:-com.daedalus.tlou.remastered.aotnative2}
+pkg=${TLOU_PKG:-io.github.chucklesb.tlouremastered}
 T=/data/data/$pkg/files/tlou
 mkdir -p "$out" || exit 1
 rm -f "$out/stop"

@@ -13,7 +13,7 @@ class LauncherReuseTests(unittest.TestCase):
         self.assertIn("versionName '0.2.1'",gradle)
         for change in ("android/bionic/reuse_apk.py",
                        "android/tlou_patches.py",
-                       "android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortMenu.java",
+                       "android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/PortMenu.java",
                        "gow3_pc/gpu/shim.cpp"):
             with patch.object(reuse.subprocess,"check_output",return_value=change+"\\n") as mocked:
                 self.assertFalse(reuse.unchanged(),change)

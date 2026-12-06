@@ -4,7 +4,7 @@ import unittest
 
 ROOT=Path(__file__).resolve().parents[2]
 ANDROID=ROOT/"android-launcher/app"
-JAVA=ANDROID/"src/main/java/ro/cobrabm/fexdroid"
+JAVA=ANDROID/"src/main/java/io/github/chucklesb/tlouremastered"
 
 class Release011(unittest.TestCase):
     def test_app_version_matches_visible_ui_and_upgrade_code(self):
@@ -12,12 +12,7 @@ class Release011(unittest.TestCase):
         main=(JAVA/"MainActivity.java").read_text()
         about=(JAVA/"AboutPanel.java").read_text()
         self.assertIn("versionName '0.2.1'",build)
-        # Experimental AOT v2 has its own Android package ID and an upgrade
-        # code above 41. The production 0.1.1 release remains versionCode 41.
-        if "applicationIdSuffix '.aotnative2'" in build:
-            self.assertIn("versionCode 201",build)
-        else:
-            self.assertIn("versionCode 201",build)
+        self.assertIn("versionCode 201",build)
         self.assertIn('text("v"+TlouDialogs.version(this)',main)
         self.assertIn('String version="0.2.1"',about)
         self.assertIn('return "0.2.1";',(JAVA/"TlouDialogs.java").read_text())

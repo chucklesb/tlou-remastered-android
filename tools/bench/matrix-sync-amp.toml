@@ -45,7 +45,7 @@ env = { GOW3_DENSE_ARENAS = "0", GOW3_SPARSE_BIND_SYNC = "1" }
 
 [[mode]]
 name = "sync-r3"
-env = { GOW3_DENSE_ARENAS = "0", GOW3_SPARSE_BIND_SYNC = "1", GOW3_VULKAN_DRIVER = "/data/user/0/com.daedalus.tlou.remastered.aotnative2/files/drivers/3a3da776b614550fe8822363bfe7bacca8bc22a5e743d221c196333a54a07add/libvulkan_freedreno.so" }
+env = { GOW3_DENSE_ARENAS = "0", GOW3_SPARSE_BIND_SYNC = "1", GOW3_VULKAN_DRIVER = "/data/user/0/io.github.chucklesb.tlouremastered/files/drivers/3a3da776b614550fe8822363bfe7bacca8bc22a5e743d221c196333a54a07add/libvulkan_freedreno.so" }
 
 [[mode]]
 name = "sync-block2m"

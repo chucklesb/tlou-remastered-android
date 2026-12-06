@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-LAUNCH = ROOT / "android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java"
+LAUNCH = ROOT / "android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/PortSettings.java"
 PREP = ROOT / "gow3_pc/gpu/shadps4/video_core/renderer_vulkan/vk_draw_prep.cpp"
 RASTER = ROOT / "gow3_pc/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp"
 

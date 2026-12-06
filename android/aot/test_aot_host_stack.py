@@ -99,7 +99,7 @@ class HostStackInterposerTests(unittest.TestCase):
             self.assertIn("other=1048576",normal.stdout)
             self.assertNotIn("TLOU AOT host pthread stack:",normal.stderr)
             native=dict(clean)
-            native["BB_AOT"]="/data/data/com.daedalus/.../libtlouaot.so"
+            native["BB_AOT"]="/data/data/io.github.chucklesb/.../libtlouaot.so"
             result=subprocess.run([str(app)],env=native,check=True,capture_output=True,text=True)
             self.assertIn("short=4194304",result.stdout)
             self.assertIn("depth3MiB=passed",result.stdout)

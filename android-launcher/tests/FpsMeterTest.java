@@ -1,4 +1,4 @@
-package ro.cobrabm.fexdroid;
+package io.github.chucklesb.tlouremastered;
 public final class FpsMeterTest {
     private static void expect(double actual,double expected) {
         if(Math.abs(actual-expected)>0.0001) throw new AssertionError(actual+" != "+expected);

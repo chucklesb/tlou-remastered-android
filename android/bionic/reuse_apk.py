@@ -28,7 +28,7 @@ def unchanged():
     paths = subprocess.check_output([
         "git", "diff", "--name-only", BASE, "HEAD", "--", "gow3_pc", "ci",
         "android", "tools", ".gitmodules",
-        "android-launcher/app/src/main/java/ro/cobrabm/fexdroid/Gow3Present.java"], cwd=ROOT, text=True).splitlines()
+        "android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/Gow3Present.java"], cwd=ROOT, text=True).splitlines()
     return not (set(paths) - PACKAGING_ONLY - PREPARER_SOURCES)
 
 

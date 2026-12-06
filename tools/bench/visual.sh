@@ -9,7 +9,7 @@ envf=$root/tools/local.env
 export ANDROID_SERIAL=${TLOU_SERIAL:-${ANDROID_SERIAL:-}}
 label=$1; drv=$2
 B=/data/local/tmp/tlou_bench
-pkg=${TLOU_PACKAGE:-com.daedalus.tlou.remastered.aotnative2}
+pkg=${TLOU_PACKAGE:-io.github.chucklesb.tlouremastered}
 P=/data/user/0/$pkg/files/drivers
 ops() { adb shell "su -c 'sh $B/ops.sh $*'" | tr -d '\r'; }
 OUT=${TLOU_SHOTS:-$here/shots}

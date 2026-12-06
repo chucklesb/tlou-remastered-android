@@ -2,7 +2,7 @@
 import unittest
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
-JAVA=ROOT/"android-launcher/app/src/main/java/ro/cobrabm/fexdroid"
+JAVA=ROOT/"android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered"
 SET=(JAVA/"PortSettings.java").read_text()
 MENU=(JAVA/"PortMenu.java").read_text()
 VIDEO=(ROOT/"gow3_pc/gpu/shadps4/core/libraries/videoout/driver.cpp").read_text()

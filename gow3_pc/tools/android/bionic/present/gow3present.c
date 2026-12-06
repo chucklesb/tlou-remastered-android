@@ -100,7 +100,7 @@ typedef struct {
     size_t sizebytes;
 } TlouKgslProperty;
 
-JNIEXPORT jboolean JNICALL Java_ro_cobrabm_fexdroid_Gow3Present_nativeSetAdrenoTurbo(
+JNIEXPORT jboolean JNICALL Java_io_github_chucklesb_tlouremastered_Gow3Present_nativeSetAdrenoTurbo(
     JNIEnv* env, jclass clazz, jboolean enabled) {
     (void)env; (void)clazz;
     int fd = open("/dev/kgsl-3d0", O_RDWR | O_CLOEXEC);
@@ -593,7 +593,7 @@ static void* server_thread(void* unused) {
 
 /* ---- JNI ---- */
 
-JNIEXPORT void JNICALL Java_ro_cobrabm_fexdroid_Gow3Present_nativeSetFullscreen(
+JNIEXPORT void JNICALL Java_io_github_chucklesb_tlouremastered_Gow3Present_nativeSetFullscreen(
         JNIEnv* env, jclass cls, jboolean enabled) {
     (void)env; (void)cls;
     pthread_mutex_lock(&S.lock);
@@ -602,7 +602,7 @@ JNIEXPORT void JNICALL Java_ro_cobrabm_fexdroid_Gow3Present_nativeSetFullscreen(
 }
 
 
-JNIEXPORT jstring JNICALL Java_ro_cobrabm_fexdroid_Gow3Present_nativeStart(JNIEnv* env, jclass cls,
+JNIEXPORT jstring JNICALL Java_io_github_chucklesb_tlouremastered_Gow3Present_nativeStart(JNIEnv* env, jclass cls,
         jstring jpath) {
     (void)cls;
     const char* path = (*env)->GetStringUTFChars(env, jpath, NULL);
@@ -647,7 +647,7 @@ fail:
     return (*env)->NewStringUTF(env, msg);
 }
 
-JNIEXPORT void JNICALL Java_ro_cobrabm_fexdroid_Gow3Present_nativeSetSurface(JNIEnv* env, jclass cls,
+JNIEXPORT void JNICALL Java_io_github_chucklesb_tlouremastered_Gow3Present_nativeSetSurface(JNIEnv* env, jclass cls,
         jobject surface) {
     (void)cls;
     pthread_mutex_lock(&S.lock);
@@ -660,12 +660,12 @@ JNIEXPORT void JNICALL Java_ro_cobrabm_fexdroid_Gow3Present_nativeSetSurface(JNI
     pthread_mutex_unlock(&S.lock);
 }
 
-JNIEXPORT jlong JNICALL Java_ro_cobrabm_fexdroid_Gow3Present_nativeFrames(JNIEnv* env, jclass cls) {
+JNIEXPORT jlong JNICALL Java_io_github_chucklesb_tlouremastered_Gow3Present_nativeFrames(JNIEnv* env, jclass cls) {
     (void)env; (void)cls;
     return (jlong)atomic_load(&S.frames);
 }
 
-JNIEXPORT void JNICALL Java_ro_cobrabm_fexdroid_Gow3Present_nativeShutdown(JNIEnv* env, jclass cls) {
+JNIEXPORT void JNICALL Java_io_github_chucklesb_tlouremastered_Gow3Present_nativeShutdown(JNIEnv* env, jclass cls) {
     (void)env; (void)cls;
     pthread_mutex_lock(&S.lock);
     drop_surface_control();

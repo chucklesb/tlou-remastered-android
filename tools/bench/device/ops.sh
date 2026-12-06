@@ -1,8 +1,8 @@
 #!/system/bin/sh
 # Device-side helper for bench.py. Runs as root (bench.py calls: su -c 'sh ops.sh <cmd> ...').
 # Keeps every root operation in one place so the host never builds complex quoted commands.
-PKG="${TLOU_PKG:-com.daedalus.tlou.remastered.aotnative2}"
-ACT="ro.cobrabm.fexdroid.GameActivity"
+PKG="${TLOU_PKG:-io.github.chucklesb.tlouremastered}"
+ACT="io.github.chucklesb.tlouremastered.GameActivity"
 B=/data/local/tmp/tlou_bench
 T=/data/data/$PKG/files/tlou
 U=$T/user

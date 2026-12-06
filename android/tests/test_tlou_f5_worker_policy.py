@@ -16,7 +16,7 @@ import tlou_patches as patches
 
 class PocoF5WorkerPolicyTest(unittest.TestCase):
     def test_launcher_selects_sleep_without_silently_excluding_f5(self):
-        java = (ROOT / "android-launcher/app/src/main/java/ro/cobrabm/fexdroid/"
+        java = (ROOT / "android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/"
                 "PortSettings.java").read_text(encoding="utf-8")
         self.assertIn('options.put("job_sleep",true);', java)
         self.assertNotIn("conservativeJobWorkers()", java)

@@ -5,7 +5,7 @@ import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-JAVA = ROOT / "android-launcher/app/src/main/java/ro/cobrabm/fexdroid"
+JAVA = ROOT / "android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered"
 NATIVE = ROOT / "gow3_pc/src/runtime_pad_bionic.c"
 
 

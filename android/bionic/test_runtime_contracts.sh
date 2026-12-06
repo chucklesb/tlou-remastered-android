@@ -63,19 +63,19 @@ g++ -std=c++20 -O2 -Wall -Wextra -Werror \
   gow3_pc/tests/test_tlou_auto_readback.cpp -o "$test_dir/tlou-auto-readback"
 "$test_dir/tlou-auto-readback"
 
-grep -Fq 'options.put("resolution",resolution);' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java
-grep -Fq 'edit.remove("render_path");' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java
-if grep -Fq 'choice(video,"render_path"' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/MainActivity.java; then
+grep -Fq 'options.put("resolution",resolution);' android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/PortSettings.java
+grep -Fq 'edit.remove("render_path");' android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/PortSettings.java
+if grep -Fq 'choice(video,"render_path"' android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/MainActivity.java; then
     echo 'ERROR: discarded resolution method selector is visible' >&2
     exit 1
 fi
-if grep -Fq 'final boolean proxy=' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java; then
+if grep -Fq 'final boolean proxy=' android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/PortSettings.java; then
     echo 'ERROR: legacy proxy renderer unexpectedly reenabled' >&2
     exit 1
 fi
-grep -Fq 'env.put("GOW3_DMEM_REPORT_MB","4608");' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/GameActivity.java
-grep -Fq 'env.put("TLOU_UNIFIED_GUEST_UI","1");' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java
-grep -Fq '"unified-direct-no-ui-blit"' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java
+grep -Fq 'env.put("GOW3_DMEM_REPORT_MB","4608");' android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/GameActivity.java
+grep -Fq 'env.put("TLOU_UNIFIED_GUEST_UI","1");' android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/PortSettings.java
+grep -Fq '"unified-direct-no-ui-blit"' android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/PortSettings.java
 grep -Fq 'GAME_UI_NATIVE_OVERRIDES' android/tlou_patches.py
 grep -Fq 'POSTPROCESS_FULL_SITES' android/tlou_patches.py
 grep -Fq 'POSTPROCESS_HALF_SITES' android/tlou_patches.py
@@ -84,7 +84,7 @@ grep -Fq 'half_height = struct.pack("<I", height // 2).hex()' android/tlou_patch
 grep -Fq 'Perfil de resolução unificada incompleto' android/tlou_patches.py
 grep -Fq '0x92EF1A, 0x92EFC0' android/tlou_patches.py
 grep -Fq '0x92EF7D, 0x92F00D' android/tlou_patches.py
-grep -Fq 'env.put("TLOU_EXPECT_SCENE_SIZE",actualSize);' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java
+grep -Fq 'env.put("TLOU_EXPECT_SCENE_SIZE",actualSize);' android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/PortSettings.java
 grep -Fq 'struct.pack_into("<f", insn, 1, 1.0 / height)' android/tlou_patches.py
 grep -Fq 'struct.pack_into("<f", insn, 10, 1.0 / width)' android/tlou_patches.py
 
@@ -100,7 +100,7 @@ g++ -std=c++20 -O2 -Wall -Wextra -Werror \
 # Both 01.00 and 01.11 now use the same guarded movie-only 64-row
 # NV12 plane remapper. Fail with an actionable diagnostic if either end is
 # missing instead of silently rejecting the correctly generalized fix.
-grep -Fq 'env.put("TLOU_MOVIE_NV12_LAYOUT","1");' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/GameActivity.java || {
+grep -Fq 'env.put("TLOU_MOVIE_NV12_LAYOUT","1");' android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/GameActivity.java || {
     echo 'ERROR: 01.00/01.11 movie plane alignment option missing from launcher' >&2
     exit 1
 }
@@ -114,8 +114,8 @@ grep -Fq 'TlouMovie111::ChromaAddress(address,base,w,h)' gow3_pc/gpu/shim/gow3_m
 }
 cc -std=c11 -Wall -Wextra -Werror -x c -fsyntax-only \
     -include gow3_pc/gpu/shim/gow3_movie_bridge.h /dev/null
-grep -Fq 'env.put("GOW3_MOVIE_SIZE",actualSize);' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java
-grep -Fq 'env.remove("GOW3_MOVIE_SIZE");' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java
+grep -Fq 'env.put("GOW3_MOVIE_SIZE",actualSize);' android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/PortSettings.java
+grep -Fq 'env.remove("GOW3_MOVIE_SIZE");' android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/PortSettings.java
 grep -Fq 'gow3_movie_scale_nv12(' gow3_pc/src/runtime_videodec.c
 grep -Fq 'buffer->frame_buffer_size, f->data[0], f->data[1]' gow3_pc/src/runtime_videodec.c
 grep -Fq 'gow3_movie_can_scale_in_place(' gow3_pc/gpu/shim/gow3_movie.cpp
@@ -133,7 +133,7 @@ grep -Fq 'TLOU movie NV12 texture:' gow3_pc/gpu/shim/gow3_movie.cpp
 
 # The user tested Full geometry sync in both direct 720p and native 1080p:
 # retain it alone. Guard against silently restoring Fast/Balanced fallbacks.
-grep -Fq 'env.put("TLOU_AUTO_SMALL_CS_READBACK","2");' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java
+grep -Fq 'env.put("TLOU_AUTO_SMALL_CS_READBACK","2");' android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/PortSettings.java
 grep -Fq 'const bool automatic_result =' gow3_pc/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp
 if grep -Fq 'EligibleBalanced(' gow3_pc/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp; then
     echo 'ERROR: discarded Balanced geometry synchronization was reintroduced' >&2
@@ -142,8 +142,8 @@ fi
 # Global readback page protection was deliberately removed in the Android
 # profile: each physics/EOP result still has its own mandatory protection,
 # with Full geometry synchronization and Readback 1 unchanged.
-grep -Fq 'env.remove("GOW3_ASYNC_READBACK");' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java
-if grep -Fq 'env.put("GOW3_ASYNC_READBACK","1");' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java; then
+grep -Fq 'env.remove("GOW3_ASYNC_READBACK");' android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/PortSettings.java
+if grep -Fq 'env.put("GOW3_ASYNC_READBACK","1");' android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/PortSettings.java; then
     echo 'ERROR: global protection unexpectedly reenabled in Android profile' >&2
     exit 1
 fi
@@ -154,7 +154,7 @@ grep -Fq 'if (!never_protect && (SafeReadbacks() || protect))' gow3_pc/gpu/shadp
 # accidentally enable Readback 2 to compensate for stale physics results.
 grep -Fq '0x697cfcc4ull' gow3_pc/gpu/shadps4/video_core/renderer_vulkan/tlou_physics_readback.h
 grep -Fq 'TlouAndroidPhysicsShape(stage.pgm_hash' gow3_pc/gpu/shadps4/video_core/renderer_vulkan/vk_rasterizer.cpp
-grep -Fq 'env.put("GOW3_READBACKS","1");' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java
+grep -Fq 'env.put("GOW3_READBACKS","1");' android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/PortSettings.java
 "$test_dir/tlou-physics-readback"
 "$test_dir/tlou-hot-srt"
 
@@ -391,8 +391,8 @@ g++ -std=c++20 -O2 -Wall -Wextra -Werror gow3_pc/tests/test_tlou_srt_batch_plan.
 "$test_dir/tlou-srt-batch"
 
 # TLOU must never restore graphics-breaking Readback 2 from a legacy preference.
-grep -Fq 'env.put("GOW3_READBACKS","1");' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java
-if grep -Fq '"2 · Preciso' android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortMenu.java; then
+grep -Fq 'env.put("GOW3_READBACKS","1");' android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/PortSettings.java
+if grep -Fq '"2 · Preciso' android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/PortMenu.java; then
     echo 'ERROR: TLOU Precise readback was reintroduced' >&2
     exit 1
 fi

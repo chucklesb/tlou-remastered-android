@@ -37,7 +37,7 @@ seed = 12
 target_available_mb = 4096
 
 [common_env]
-GOW3_VULKAN_DRIVER = "/data/user/0/com.daedalus.tlou.remastered.aotnative2/files/drivers/8d30be022582d0c03b1918c019540491d00439e14e9e5e1359fe0bb19004f781/libvulkan_freedreno.so"
+GOW3_VULKAN_DRIVER = "/data/user/0/io.github.chucklesb.tlouremastered/files/drivers/8d30be022582d0c03b1918c019540491d00439e14e9e5e1359fe0bb19004f781/libvulkan_freedreno.so"
 # Launcher 8 GB profile (TlouDevicePolicy.configureMemory).
 GOW3_STAGING_KEEP_VRAM_MB = "0"
 GOW3_RESIDENCY_CHUNKS = "0"

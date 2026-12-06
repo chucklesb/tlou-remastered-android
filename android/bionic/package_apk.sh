@@ -134,7 +134,7 @@ fi
 # Gradle/AGP signed and aligned this APK; do not re-align or re-sign it.
 "$android_tools/apksigner" verify --verbose "$signed_apk"
 cp "$signed_apk" "$apk"
-require_command_regex "package: name='com[.]daedalus[.]tlou[.]remastered'" "$android_tools/aapt" dump badging "$apk"
+require_command_regex "package: name='io[.]github[.]chucklesb[.]tlouremastered'" "$android_tools/aapt" dump badging "$apk"
 require_command_regex 'lib/arm64-v8a/libgow3gpu[.]so' unzip -Z -1 "$apk"
 require_command_regex 'lib/arm64-v8a/libgow3cpu[.]so' unzip -Z -1 "$apk"
 require_command_regex 'lib/arm64-v8a/libgow3present[.]so' unzip -Z -1 "$apk"

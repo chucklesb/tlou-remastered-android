@@ -2,10 +2,10 @@
 import unittest
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[2]
-PAD=(ROOT/"android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PadBridge.java").read_text()
-ACT=(ROOT/"android-launcher/app/src/main/java/ro/cobrabm/fexdroid/GameActivity.java").read_text()
-MENU=(ROOT/"android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortMenu.java").read_text()
-SET=(ROOT/"android-launcher/app/src/main/java/ro/cobrabm/fexdroid/PortSettings.java").read_text()
+PAD=(ROOT/"android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/PadBridge.java").read_text()
+ACT=(ROOT/"android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/GameActivity.java").read_text()
+MENU=(ROOT/"android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/PortMenu.java").read_text()
+SET=(ROOT/"android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/PortSettings.java").read_text()
 
 class XboxAndTouchAutoContracts(unittest.TestCase):
     def test_physical_buttons_use_android_keycodes_first(self):

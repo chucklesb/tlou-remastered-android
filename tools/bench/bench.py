@@ -73,7 +73,7 @@ class Device:
         self.exe = cfg.get("adb_exe") or default_adb()
         self.serial = cfg.get("serial") or env.get("ANDROID_SERIAL") or None
         self.package = cfg.get("package") or env.get("TLOU_PACKAGE") \
-            or "com.daedalus.tlou.remastered.aotnative2"
+            or "io.github.chucklesb.tlouremastered"
 
     def adb(self, *args, check=True, timeout=180):
         cmd = [self.exe] + (["-s", self.serial] if self.serial else []) + [str(a) for a in args]

@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 
 ROOT=Path(__file__).resolve().parents[2]
-JAVA=ROOT/"android-launcher/app/src/main/java/ro/cobrabm/fexdroid"
+JAVA=ROOT/"android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered"
 
 class TlouUpdate111Contract(unittest.TestCase):
     def test_devkit_memory_report_disabled_for_update_111_only(self):

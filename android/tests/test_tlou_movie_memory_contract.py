@@ -6,7 +6,7 @@ the existing native Videodec fixture on the build workflow.
 import pathlib, unittest
 
 ROOT=pathlib.Path(__file__).resolve().parents[2]
-ACT=(ROOT/"android-launcher/app/src/main/java/ro/cobrabm/fexdroid/GameActivity.java").read_text()
+ACT=(ROOT/"android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered/GameActivity.java").read_text()
 VID=(ROOT/"gow3_pc/src/runtime_videodec.c").read_text()
 MEM=(ROOT/"gow3_pc/src/runtime_memory.c").read_text()
 SCALE=(ROOT/"gow3_pc/gpu/shim/gow3_movie.cpp").read_text()

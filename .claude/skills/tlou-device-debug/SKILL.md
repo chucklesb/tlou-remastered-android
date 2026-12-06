@@ -8,21 +8,17 @@ description: Debug, patch and benchmark The Last of Us Remastered Android port o
 Device work on the TLOU Remastered Android port. Run every command from the repo root in WSL.
 Human-facing device setup is `docs/DEVELOPMENT.md`; bench details are in `tools/bench/README.md`.
 
-## Two renderer states: installed vs `main`
+## Installed packages and source
 
-- **Installed on the device:** the block2m build from the fix work (`b42130d`): 2 MiB sparse
-  blocks (`MIN_BLOCK_SIZE = 2_MB`), pipeline cache 11/5, reads `files/tlou/gpu-env.txt`.
-- **`main` right now:** 16 KiB blocks, cache 12/6, **no `gpu-env.txt` reader**, and none of the
-  fix-added switches (`GOW3_DENSE_ARENAS`, `GOW3_SPARSE_*`, `GOW3_UNIFORM_BARRIERS`,
-  `GOW3_LDS_BARRIERS`, `GOW3_RTZ`); `GOW3_ARENA_PAGE_MB`/`GOW3_DENSE_ARENA_PAGE_MB` are read from
-  the process environment only. The fixes are still parked on `fix/gpu-faults-and-aot-switches`
-  (roadmap step 3).
-- These installed-state facts hold while the device runs block2m; re-check them after the fixes
-  merge.
+- **New package:** `io.github.chucklesb.tlouremastered` (release-signed). It runs the current
+  `main` renderer: 2 MiB sparse blocks, cache 12/6, and the `gpu-env.txt` reader.
+- **Old package:** `com.daedalus.tlou.remastered.aotnative2` is still installed as a fallback. It
+  is debug-signed, so it cannot be updated with our release APK. Its renderer is the block2m
+  build (2 MiB fix, cache 11/5).
 - **Only `libgow3gpu.so` can be hot-swapped.** The launcher re-copies `tlou-probe` on every
-  launch, and runtime or launcher changes need an APK rebuild and reinstall. A same-key reinstall
-  restores the stock renderer; re-swap block2m afterwards (the backup path is in
-  `CLAUDE.local.md`).
+  launch, and runtime or launcher changes need an APK rebuild and reinstall. The new package is
+  release-signed, so a later build with the same key updates it in place; the old package cannot
+  be updated.
 
 ## Machine settings and ground rules
 
@@ -45,8 +41,8 @@ Human-facing device setup is `docs/DEVELOPMENT.md`; bench details are in `tools/
 - Known limitation: `bench.py` selects the device with a matrix `serial` or `ANDROID_SERIAL`, not
   `TLOU_SERIAL`; with one attached device it works. Do not claim `local.env` selects the bench
   device.
-- Package `com.daedalus.tlou.remastered.aotnative2`, activity
-  `ro.cobrabm.fexdroid.GameActivity`. Roadmap step 2.6 changes both; `ops.sh` hardcodes `ACT`.
+- Package `io.github.chucklesb.tlouremastered` (debug builds add `.debug`), activity
+  `io.github.chucklesb.tlouremastered.GameActivity`; `ops.sh` hardcodes `ACT`.
 
 ## Logs, GPU faults and unplugged capture
 
@@ -81,11 +77,12 @@ bash tools/bench/swap_lib.sh [path/to/libgow3gpu.so]        # game must be close
 `swap_lib.sh` checks the interface against `TLOU_REF_LIB`, refuses while the game runs, root-copies
 the library with the right owner/mode/SELinux label and verifies the hash.
 
-**A bare `swap_lib.sh` installs `out/android-bionic/lib/libgow3gpu.so` — on `main` that is the
-unfixed 16 KiB renderer (cache 12/6, ignores `gpu-env.txt`), and the interface check does not
-catch it.** During this roadmap step leave the installed block2m renderer alone, or pass the
-block2m backup path explicitly. A deliberate main-build test needs `files/tlou/cache/` backed up
-first, and block2m re-swapped afterwards. The build log is `tools/build/logs/gpu.log`.
+`TLOU_REF_LIB` is the new package's installed renderer
+(`~/dev/kalama/backups/installed-libgow3gpu-newapp.so`). A bare `swap_lib.sh` installs
+`out/android-bionic/lib/libgow3gpu.so` into the new package, and the interface matches. Do not
+swap a `main` build into the old package: its reference expects the old `libvulkan.so` entry and
+the check refuses. The old package keeps its block2m renderer for fallback. The build log is
+`tools/build/logs/gpu.log`.
 
 ## `gpu-env.txt` overrides
 
@@ -94,16 +91,16 @@ Path `files/tlou/gpu-env.txt` (owner = app uid, mode 600, SELinux context copied
 back the old one (the bench kit does this per run). It accepts `GOW3_*`, `TU_*`, `FD_*` and
 `MESA_*` keys, and each applied line is logged as `GPU: gpu-env.txt override key=value`.
 
-- **Read only by the installed block2m renderer**; a `main` build ignores the file.
+- **The new package and `main` read the file**; the old block2m renderer reads it too.
 - **Arena:** 2 MiB sparse blocks are built in (the fault fix). `GOW3_SPARSE_BLOCK_KB=2048` is the
   same, `16` restores the faulting behavior. `GOW3_DENSE_ARENAS=1` is a manual escape hatch, not
   the fix; `GOW3_DENSE_ARENA_PAGE_MB=16|32|64` and `GOW3_ARENA_PAGE_MB` set page sizes.
 - **Sparse diagnostics (experiments only):** `GOW3_SPARSE_BIND_LOG`, `GOW3_SPARSE_VALIDATE`,
   `GOW3_SPARSE_BIND_SYNC` (sync amplifies faults).
-- **Shader workarounds:** `GOW3_UNIFORM_BARRIERS`, `GOW3_LDS_BARRIERS`, `GOW3_RTZ` (added by
-  the fix, absent on `main`), plus the upstream LDS switches `GOW3_LDS_BARRIERS_MULTIWAVE`,
+- **Shader workarounds:** `GOW3_UNIFORM_BARRIERS`, `GOW3_LDS_BARRIERS`, `GOW3_RTZ` remain on the
+  backup WIP, not `main`; the upstream LDS switches `GOW3_LDS_BARRIERS_MULTIWAVE`,
   `GOW3_LDS_BARRIER_REGIONS`, `GOW3_WAVE_BUFFER_BARRIERS`, `GOW3_LOG_LDS`,
-  `GOW3_LDS_BARRIER_SITES`.
+  `GOW3_LDS_BARRIER_SITES` are separate.
 - **Frame rate:** `GOW3_FPS_LIMIT`, `GOW3_VBLANK_HZ`, `GOW3_VSYNC`; uncapped is `120 / 0 / 0`.
   The launcher sets `GOW3_VSYNC=1` by default.
 
@@ -114,12 +111,11 @@ back the old one (the bench kit does this per run). It accepts `GOW3_*`, `TU_*`,
 - **Why a pushed copy sticks:** the tools folder is re-extracted only when the APK's
   `lastUpdateTime` changes (its `.ready` file), and nothing checks the file's hash. A pushed copy
   (owner = app uid, SELinux context copied from its folder) is used until the next app update.
-- **Diff against the right base:** `git show b42130d:android/aot/aot_local.py`, **not**
-  `git show HEAD:` — `main` lacks the generic switch recovery, so diffing against HEAD would
-  revert it. sha256 the device copy and the expected file before pushing.
+- **Diff against `HEAD`:** `main` has the generic switch recovery; the new app's tools.zip and
+  a pushed copy should match `git show HEAD:android/aot/aot_local.py`. sha256 both before pushing.
 - **Cost:** a change to the entry set means a full recompile (the unit table changes).
-- **Tests:** `test_aot_local.py` exists on `main`; `test_generic_switches.py` exists only on
-  `b42130d`. Run the suites through `nix develop --command bash tools/test.sh` (see below).
+- **Tests:** `test_aot_local.py` and `test_generic_switches.py` are both on `main`. Run the
+  suites through `nix develop --command bash tools/test.sh` (see below).
 
 ## Clean-slate reset (game state only)
 
@@ -189,12 +185,11 @@ runtime contract and launcher fps suites; `--gradle` adds the launcher unit test
 it inside `nix develop`: the contract suites compile C/C++ on the host, and the AOT probe test
 needs the toolchain. Host tests do not replace device regression tests.
 
-See `docs/DEVELOPMENT.md` (device setup), `tools/bench/README.md` (bench details) and
-`docs/BUILDING.md` (build and tests). `docs/AOT.md` and `docs/CONFIGURATION.md` do not exist yet.
+See `docs/DEVELOPMENT.md` (device setup), `tools/bench/README.md` (bench details),
+`docs/BUILDING.md` (build and tests), `docs/AOT.md` (switch recovery) and
+`docs/CONFIGURATION.md` (renderer settings).
 
 ## Keeping this current
 
-- When roadmap step 3 merges the fixes into `main`, rewrite "Two renderer states" and the
-  `swap_lib.sh` warning; the installed build stops being special.
-- When step 2.6 changes the package ID and activity, update them here, `ops.sh`'s `ACT` and
-  `tools/local.env.example`.
+- Update this file when the installed package, its renderer or the device state changes; keep
+  `tools/local.env`, `CLAUDE.local.md` and `tools/local.env.example` in step.

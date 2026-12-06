@@ -9,7 +9,7 @@ import unittest
 
 ROOT=Path(__file__).resolve().parents[2]
 ASSETS=ROOT/"android-launcher/app/src/main/assets/ui-translations.tsv"
-JAVA=ROOT/"android-launcher/app/src/main/java/ro/cobrabm/fexdroid"
+JAVA=ROOT/"android-launcher/app/src/main/java/io/github/chucklesb/tlouremastered"
 
 REQUIRED=(
     "Lanterna infinita",
