@@ -525,9 +525,19 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
     });
     dense_arenas = !sparse_features.sparseBinding ||
                    !sparse_features.sparseResidencyBuffer || !has_sparse_queue;
+    // Sparse arenas stay the default wherever the driver supports them; the fault workaround is
+    // the 2 MiB bind granule (MIN_BLOCK_SIZE), not dense arenas. GOW3_DENSE_ARENAS=1 forces
+    // dense arenas as a manual escape hatch.
+    if (!dense_arenas) {
+        if (const char* env = std::getenv("GOW3_DENSE_ARENAS"); env && env[0] == '1') {
+            dense_arenas = true;
+            std::printf("GPU: GOW3_DENSE_ARENAS=1: dense arenas although sparse residency is "
+                        "available\n");
+        }
+    }
     if (dense_arenas) {
-        std::printf("GPU: no sparse-residency queue; using VMA-backed dense "
-                    "buffer arenas with full-span page merging (no vkQueueBindSparse)\n");
+        std::printf("GPU: using VMA-backed dense buffer arenas with full-span page merging "
+                    "(no vkQueueBindSparse)\n");
         std::fflush(stdout);
     }
     // Android A6xx Turnip can return VK_ERROR_OUT_OF_DEVICE_MEMORY directly from
@@ -602,9 +612,18 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
     // Dense probing has smaller alignment than the old sparse buffers. Keep a
     // 64 KiB logical residency granule so the 1 TiB BDA address table does not
     // balloon from 128 MiB to 512 MiB on Adreno.
-    block_size = Common::AlignUp(
-        std::max<u64>(reqs.alignment, dense_arenas ? u64{64} << 10 : MIN_BLOCK_SIZE),
-        reqs.alignment);
+    u64 min_block = dense_arenas ? u64{64} << 10 : MIN_BLOCK_SIZE;
+    // Testing override for the bind granule: a power of two, at least 16 KiB.
+    if (const char* env = std::getenv("GOW3_SPARSE_BLOCK_KB"); env && !dense_arenas) {
+        const long kb = std::atol(env);
+        if (kb >= 16 && (kb & (kb - 1)) == 0) {
+            min_block = u64(kb) << 10;
+        }
+    }
+    block_size = Common::AlignUp(std::max<u64>(reqs.alignment, min_block), reqs.alignment);
+    std::printf("GPU: arena block size %llu KiB (%s, driver alignment %llu KiB)\n",
+                static_cast<unsigned long long>(block_size >> 10), dense_arenas ? "dense" : "sparse",
+                static_cast<unsigned long long>(reqs.alignment >> 10));
     ASSERT_MSG(std::popcount(block_size) == 1, "Sparse block size {} is not a power of 2",
                block_size);
     block_shift = std::bit_width(block_size) - 1;

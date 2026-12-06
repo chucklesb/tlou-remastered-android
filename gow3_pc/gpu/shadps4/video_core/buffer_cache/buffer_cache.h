@@ -121,7 +121,13 @@ class BufferCache {
     // GetDenseArena merges all pages spanned by an access before exporting BDA.
     static constexpr u64 MIN_ARENA_PAGE_BITS = 24;
     static constexpr u64 MAX_ARENA_PAGES = u64{1} << (ADDRESS_SPACE_BITS - MIN_ARENA_PAGE_BITS);
-    static constexpr u64 MIN_BLOCK_SIZE = 16_KB;
+    // Smallest sparse bind. 16 KiB binds raised GPU command-processor faults on Turnip/Adreno
+    // 7xx (CP opcode error, after which KGSL kills the context); 2 MiB binds produced no faults
+    // in stress runs against 75-152 per run at 16 KiB, at equal FPS and frame times. The value
+    // is rounded up to the driver's sparse alignment and also shrinks the per-block tables.
+    // Costs about 0.2 GiB more GPU memory on the Odin. GOW3_SPARSE_BLOCK_KB overrides it for
+    // testing.
+    static constexpr u64 MIN_BLOCK_SIZE = 2_MB;
 
 public:
     /// Read-only bindings up to this size are copied into a stream buffer (gow3: public for
