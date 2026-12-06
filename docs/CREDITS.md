@@ -6,8 +6,7 @@ are included here.
 
 ## Lineage
 
-- **Android port:** Erick Mendes / [Daedalus Emulator](https://github.com/erickmendes22/tlou-remastered-android),
-  which this fork started from.
+- **Android port:** [erickmendes22/tlou-remastered-android](https://github.com/erickmendes22/tlou-remastered-android), which this fork started from.
 - **PC port:** [ravencaio/tlou-remastered-pc](https://github.com/ravencaio/tlou-remastered-pc),
   which the Android port built on.
 - **Runtime:** BilalReloaded's PS4 port runtime ([GitHub](https://github.com/bc160201983)),
@@ -25,7 +24,9 @@ are included here.
 
 Each keeps its own license, shipped with its source:
 
-- **CPU translation:** [FEX-Emu](https://github.com/FEX-Emu/FEX).
+- **AOT translation:** [bb-recomp](https://github.com/ducvd89/Bloodborne-android-rebuild-tool),
+  pinned and patched for this port.
+- **AOT CPU engine:** [FEX-Emu](https://github.com/FEX-Emu/FEX), built as `libgow3cpu.so`.
 - **Vulkan drivers:** [Mesa / Turnip](https://gitlab.freedesktop.org/mesa/mesa) and
   [libadrenotools](https://github.com/bylaws/libadrenotools).
 - **Renderer libraries:** imgui, magic_enum, miniz, xbyak, sirit, half.

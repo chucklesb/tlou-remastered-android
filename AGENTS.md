@@ -7,7 +7,7 @@ code is compiled ahead of time to ARM64 on the device (bb-recomp, driven by
 Android launcher (`android-launcher/`) prepares the user's own game files, compiles the CPU
 code and starts the game. No game files are included or ever committed.
 
-Independent project. It started from the Daedalus Android port, which built on
+Independent project. It started from erickmendes22/tlou-remastered-android, which built on
 ravencaio/tlou-remastered-pc. We don't send changes back. Upstream fixes are ported only when
 the user approves them; the commit names the upstream release it came from.
 
