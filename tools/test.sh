@@ -3,13 +3,13 @@
 #   nix develop --command bash tools/test.sh            the documented way
 #   tools/test.sh --gradle   also the launcher's Gradle unit tests and lint (gradle on PATH)
 # Run inside `nix develop`: the native and contract suites compile C on the host, and the
-# AOT probe-compile test skips when no C++ compiler is on PATH (the build shell has none).
+# AOT probe-compile test skips when no C++ compiler is on PATH.
 set -u
 cd "$(dirname "$0")/.." || exit 1
 
-# Prefer the conda env (tools/build/.deps/env, made by tools/build/env.sh): its python has
-# unicorn (pip install unicorn==2.1.4 into it once) and its gcc/g++ build the probes the
-# AOT and pipeline tests compile.
+# Prefer the conda env (tools/build/.deps/env, made by tools/build/env.sh): it carries the
+# pinned host toolchain. A bare `nix develop` shell also works: its python includes unicorn
+# and the system compiler is used.
 if [[ -x tools/build/.deps/env/bin/python3 ]]; then
     . tools/build/activate.sh
     tlou_activate tools/build/.deps/env
@@ -28,6 +28,7 @@ run() {
 
 run "AOT unit tests" "$py" -m unittest discover -s android/aot
 run "Android pipeline tests" "$py" -m unittest discover -s android/tests
+run "Host unit tests" "$py" -m unittest discover -s gow3_pc/tests
 run "Runtime contract tests" bash android/bionic/test_runtime_contracts.sh
 run "Launcher fps tests" bash android/bionic/test_fps.sh
 
