@@ -16,6 +16,8 @@
 #include <boost/asio/io_context.hpp>
 #include "common/polyfill_thread.h"
 #include "video_core/renderdoc.h"
+#include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <map>
 #include <mutex>
@@ -465,7 +467,50 @@ static void StartProfileWriter() {
 }
 #endif
 
+// The launcher sets the environment, so read KEY=VALUE lines from <GOW3_GPU_USER_DIR>/gpu-env.txt
+// ('#' comments) before anything reads settings, the Vulkan driver loads (TU_*/FD_*/MESA_* are
+// read by Turnip at instance/device creation) or the caches are built (GOW3_*).
+static void LoadGpuEnvOverrides(const char* user_dir) {
+    if (!user_dir || !*user_dir) {
+        return;
+    }
+    const std::string path = std::string{user_dir} + "/gpu-env.txt";
+    std::FILE* file = std::fopen(path.c_str(), "r");
+    if (!file) {
+        return;
+    }
+    char line[512];
+    while (std::fgets(line, sizeof(line), file)) {
+        std::string entry{line};
+        while (!entry.empty() &&
+               (entry.back() == '\n' || entry.back() == '\r' || entry.back() == ' ')) {
+            entry.pop_back();
+        }
+        const auto eq = entry.find('=');
+        if (entry.empty() || entry[0] == '#' || eq == std::string::npos) {
+            continue;
+        }
+        const std::string key = entry.substr(0, eq);
+        const bool allowed = key.rfind("GOW3_", 0) == 0 || key.rfind("TU_", 0) == 0 ||
+                             key.rfind("FD_", 0) == 0 || key.rfind("MESA_", 0) == 0;
+        if (!allowed) {
+            std::printf("GPU: gpu-env.txt ignored %s (only GOW3_/TU_/FD_/MESA_ keys)\n",
+                        key.c_str());
+            continue;
+        }
+        const std::string value = entry.substr(eq + 1);
+        setenv(key.c_str(), value.c_str(), 1);
+        std::printf("GPU: gpu-env.txt override %s=%s\n", key.c_str(), value.c_str());
+    }
+    std::fclose(file);
+    std::fflush(stdout);
+}
+
 extern "C" int gow3gpu_init(const Gow3GpuConfig* config) {
+    {
+        const char* user_dir = std::getenv("GOW3_GPU_USER_DIR");
+        LoadGpuEnvOverrides(user_dir ? user_dir : (config ? config->user_dir : nullptr));
+    }
     Gow3Settings::Load();
 #ifdef GOW3_PGO_GENERATE
     StartProfileWriter();
