@@ -74,6 +74,6 @@ Include:
 - driver name and version;
 - game version and the resolution/effect settings;
 - whether the game reached gameplay, and any crash or graphics problem;
-- the log ZIP from **About → Export log ZIP**.
+- the log ZIP from **About → Export logs**.
 
 Open the report at <https://github.com/chucklesb/tlou-remastered-android/issues>.

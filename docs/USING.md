@@ -78,6 +78,9 @@ running stale code.
 
 ## Launcher tabs
 
+The header above the tabs shows the app name and version. The tabs are Home, Patches, Settings
+and About.
+
 ### Home
 
 - **PLAY**: checks the game, prepares it if necessary, verifies the ARM64 library and starts
@@ -195,8 +198,15 @@ deletes the saves, so export them first.
 
 ### About
 
-The About tab shows the app version, project links, credits, **View logs** and **Export log
-ZIP**.
+The About tab has three tappable cards; there is no separate Open button.
+
+- **Development**: this fork's repository and the GitHub issue tracker.
+- **Credits**: the original Android port (`erickmendes22/tlou-remastered-android`) and the PC
+  port (`ravencaio/tlou-remastered-pc`).
+- **Logs**: view the launcher and game logs on the device, or export a ZIP with the logs and
+  device information.
+
+The header above the tabs shows the app version.
 
 ## In-game menu and controls
 
@@ -264,11 +274,11 @@ The launcher keeps these logs (paths are relative to the app's private storage):
 - `files/launch.log` — the launcher's own log; the previous run is `files/launch-previous.log`;
 - `files/installation.log` — installation and preparation messages.
 
-**About → Export log ZIP** collects these logs and useful system information.
+**About → Export logs** collects these logs and useful system information.
 
 For a bug report, include the device model, Android version, GPU and driver, game version, the
 settings you changed, the scene and steps, and whether the problem happened in the current or
-the previous run. Attach the log ZIP from **About → Export log ZIP**. Open issues at
+the previous run. Attach the log ZIP from **About → Export logs**. Open issues at
 <https://github.com/chucklesb/tlou-remastered-android/issues>.
 
 ## Troubleshooting

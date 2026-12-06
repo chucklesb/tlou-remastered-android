@@ -80,7 +80,7 @@ Very much work-in-progress. Current limitations:
 - So many issues...
 
 Report bugs with the device, GPU, driver, game version and settings, and attach the log ZIP
-exported from **About → Export log ZIP**. See [USING](docs/USING.md#troubleshooting) for details. Issues filed without these details will be promptly closed without explanation.
+exported from **About → Export logs**. See [USING](docs/USING.md#troubleshooting) for details. Issues filed without these details will be promptly closed without explanation.
 
 ## Documentation
 
