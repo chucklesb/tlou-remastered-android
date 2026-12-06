@@ -11,6 +11,8 @@
 
 #include <chrono>
 #include <array>
+#include <ctime>
+#include <iterator>
 #include <map>
 #include <unordered_map>
 #include <algorithm>
@@ -555,6 +557,8 @@ BufferCache::BufferCache(const Vulkan::Instance& instance_, Vulkan::Scheduler& s
             requested_arena_page_size = u64{1} << 31;
         }
     }
+    std::printf("GPU: driver maxBufferSize=%llu MiB\n",
+                static_cast<unsigned long long>(instance.GetMaxBufferSize() >> 20));
     if (dense_arenas) {
         // Ordinary VkBuffers commit their entire virtual range on KGSL.
         // 64 MiB pages wasted substantial RAM on A640 (last log: 107 arena
@@ -6508,6 +6512,17 @@ const Buffer* BufferCache::GetArena(u64 first_block, u64 last_block) {
     const u64 base_block = first_addr >> block_shift;
     const u64 total_size = first_size + last_size;
     const u64 end_block = (first_addr + total_size) >> block_shift;
+    static const bool log_merges = [] {
+        const char* env = std::getenv("GOW3_SPARSE_BIND_LOG");
+        return env && env[0] == '1';
+    }();
+    if (log_merges) {
+        std::printf("GPU: arena merge %llu MiB + %llu MiB -> %llu MiB\n",
+                    static_cast<unsigned long long>(first_size >> 20),
+                    static_cast<unsigned long long>(last_size >> 20),
+                    static_cast<unsigned long long>(total_size >> 20));
+        std::fflush(stdout);
+    }
     if (dense_arenas) {
         // Ordinary buffers cannot alias VkDeviceMemory at arbitrary offsets. Migrate
         // GPU-resident blocks by recording ordered GPU copies into one new dense BO,
@@ -7325,6 +7340,89 @@ bool BufferCache::SynchronizeMemoryFromImage(const Buffer* arena, VAddr device_a
     return true;
 }
 
+namespace {
+// Sparse bind diagnostics (Turnip/KGSL, Adreno 740). All off by default.
+// GOW3_SPARSE_BIND_LOG=1  every bind/unbind -> <GOW3_GPU_USER_DIR>/sparse-binds.log as
+//                         "monotonic_s,arena_gpu_base,offset,size,memory,memory_offset,op"
+//                         (CLOCK_MONOTONIC, the clock of kgsl's dmesg timestamps).
+// GOW3_SPARSE_VALIDATE=1  binds checked against a shadow map of current bindings; anomalies go
+//                         to the game log as "GPU sparse anomaly: ...".
+// GOW3_SPARSE_BIND_SYNC=1 graphics and sparse queues idle before each bind batch.
+bool SparseEnvOn(const char* name) {
+    const char* value = std::getenv(name);
+    return value && value[0] == '1';
+}
+
+double MonotonicSeconds() {
+    timespec ts{};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return double(ts.tv_sec) + double(ts.tv_nsec) / 1e9;
+}
+
+struct SparseSeg {
+    u64 end;
+    u64 memory;
+    u64 mem_offset;
+};
+
+struct SparseShadow {
+    std::map<const void*, std::map<u64, SparseSeg>> bound; ///< arena -> start -> bound segment
+    std::map<u64, std::map<u64, u64>> memory_used;         ///< memory -> start -> end (offsets)
+    u64 anomalies = 0, batches = 0, binds = 0, unbinds = 0;
+};
+
+bool OverlapsRange(const std::map<u64, u64>& m, u64 s, u64 e) {
+    auto it = m.upper_bound(s);
+    if (it != m.begin() && std::prev(it)->second > s) {
+        return true;
+    }
+    return it != m.end() && it->first < e;
+}
+
+void EraseRange(std::map<u64, u64>& m, u64 s, u64 e) {
+    auto it = m.upper_bound(s);
+    if (it != m.begin() && std::prev(it)->second > s) {
+        --it;
+    }
+    while (it != m.end() && it->first < e) {
+        const u64 a = it->first, b = it->second;
+        it = m.erase(it);
+        if (a < s) m[a] = s;
+        if (b > e) m[e] = b;
+    }
+}
+
+bool SegOverlaps(const std::map<u64, SparseSeg>& segs, u64 s, u64 e) {
+    auto it = segs.upper_bound(s);
+    if (it != segs.begin() && std::prev(it)->second.end > s) {
+        return true;
+    }
+    return it != segs.end() && it->first < e;
+}
+
+/// Unbinds [s, e) from one arena's segments and releases their memory ranges; returns bytes
+/// that were bound.
+u64 UnbindRange(SparseShadow& shadow, std::map<u64, SparseSeg>& segs, u64 s, u64 e) {
+    u64 removed = 0;
+    auto it = segs.upper_bound(s);
+    if (it != segs.begin() && std::prev(it)->second.end > s) {
+        --it;
+    }
+    while (it != segs.end() && it->first < e) {
+        const u64 a = it->first;
+        const SparseSeg seg = it->second;
+        it = segs.erase(it);
+        const u64 cut_a = std::max(a, s), cut_b = std::min(seg.end, e);
+        if (a < cut_a) segs[a] = {cut_a, seg.memory, seg.mem_offset};
+        if (seg.end > cut_b) segs[cut_b] = {seg.end, seg.memory, seg.mem_offset + (cut_b - a)};
+        EraseRange(shadow.memory_used[seg.memory], seg.mem_offset + (cut_a - a),
+                   seg.mem_offset + (cut_b - a));
+        removed += cut_b - cut_a;
+    }
+    return removed;
+}
+} // namespace
+
 void BufferCache::SubmitPendingArenaBinds(Vulkan::SubmitInfo& info) {
     if (dense_arenas) {
         ASSERT_MSG(pending_binds.empty(), "Dense arena unexpectedly queued sparse binds");
@@ -7360,6 +7458,92 @@ void BufferCache::SubmitPendingArenaBinds(Vulkan::SubmitInfo& info) {
         .signalSemaphoreCount = 1u,
         .pSignalSemaphores = &signal_sema,
     };
+
+    // Log, validate or synchronize this bind batch (env-gated).
+    static const bool log_binds = SparseEnvOn("GOW3_SPARSE_BIND_LOG");
+    static const bool validate_binds = SparseEnvOn("GOW3_SPARSE_VALIDATE");
+    static const bool sync_binds = SparseEnvOn("GOW3_SPARSE_BIND_SYNC");
+    if (log_binds || validate_binds) {
+        static SparseShadow shadow;
+        static std::FILE* bind_log = [] () -> std::FILE* {
+            if (!log_binds) return nullptr;
+            const char* dir = std::getenv("GOW3_GPU_USER_DIR");
+            const std::string path = std::string{dir ? dir : "."} + "/sparse-binds.log";
+            std::FILE* file = std::fopen(path.c_str(), "w");
+            std::printf("GPU: GOW3_SPARSE_BIND_LOG=1: binds -> %s%s\n", path.c_str(),
+                        file ? "" : " (cannot open)");
+            if (file) std::fputs("monotonic_s,arena_gpu,offset,size,memory,memory_offset,op\n", file);
+            return file;
+        }();
+        const double now = MonotonicSeconds();
+        ++shadow.batches;
+        for (const auto& arena_binds : pending_binds) {
+            const Buffer* arena = arena_binds.arena;
+            const u64 base = arena->BufferDeviceAddress();
+            const u64 arena_size = arena->SizeBytes();
+            auto& segs = shadow.bound[arena];
+            for (const vk::SparseMemoryBind& b : arena_binds.binds) {
+                const u64 s = b.resourceOffset, size = b.size, e = s + size;
+                const u64 mem = reinterpret_cast<u64>(static_cast<VkDeviceMemory>(b.memory));
+                const u64 moff = b.memoryOffset;
+                const bool is_bind = mem != 0;
+                if (bind_log) {
+                    std::fprintf(bind_log, "%.6f,0x%llx,0x%llx,0x%llx,0x%llx,0x%llx,%s\n", now,
+                                 (unsigned long long)base, (unsigned long long)s,
+                                 (unsigned long long)size, (unsigned long long)mem,
+                                 (unsigned long long)moff, is_bind ? "bind" : "unbind");
+                }
+                if (!validate_binds) continue;
+                const auto anomaly = [&](const char* what) {
+                    if (++shadow.anomalies <= 200) {
+                        std::printf("GPU sparse anomaly: %s arena gpu=0x%llx off=0x%llx size=0x%llx "
+                                    "mem=0x%llx moff=0x%llx t=%.6f\n",
+                                    what, (unsigned long long)base, (unsigned long long)s,
+                                    (unsigned long long)size, (unsigned long long)mem,
+                                    (unsigned long long)moff, now);
+                    }
+                };
+                if (s % block_size || size % block_size) anomaly("misaligned");
+                if (size == 0 || e > arena_size) anomaly("out of range");
+                if (is_bind) {
+                    ++shadow.binds;
+                    if (SegOverlaps(segs, s, e)) {
+                        anomaly("bind over bound range");
+                        UnbindRange(shadow, segs, s, e);
+                    }
+                    auto& used = shadow.memory_used[mem];
+                    if (OverlapsRange(used, moff, moff + size)) {
+                        anomaly("memory already bound elsewhere");
+                        EraseRange(used, moff, moff + size);
+                    }
+                    used[moff] = moff + size;
+                    segs[s] = {e, mem, moff};
+                } else {
+                    ++shadow.unbinds;
+                    if (UnbindRange(shadow, segs, s, e) == 0) anomaly("unbind of unbound range");
+                }
+            }
+        }
+        if (bind_log) std::fflush(bind_log);
+        if (validate_binds && shadow.batches % 2000 == 0) {
+            std::printf("GPU sparse validate: %llu batches, %llu binds, %llu unbinds, %llu anomalies\n",
+                        (unsigned long long)shadow.batches, (unsigned long long)shadow.binds,
+                        (unsigned long long)shadow.unbinds, (unsigned long long)shadow.anomalies);
+            std::fflush(stdout);
+        }
+    }
+    if (sync_binds) {
+        // Nothing submitted earlier may still be running when the bind takes effect.
+        // A GPU fault during the wait shows up here as device lost: report it like bindSparse.
+        for (const vk::Result idle : {instance.GetGraphicsQueue().waitIdle(),
+                                      instance.GetSparseQueue().waitIdle()}) {
+            if (idle == vk::Result::eErrorDeviceLost) {
+                Vulkan::DumpGpuCheckpoints(instance);
+                Vulkan::DumpDeviceFault(instance);
+            }
+            ASSERT_MSG(idle != vk::Result::eErrorDeviceLost, "Device lost waiting before sparse binds");
+        }
+    }
 
     info.AddWait(signal_sema, signal_tick);
     auto submit_result = instance.GetSparseQueue().bindSparse(sparse_info);

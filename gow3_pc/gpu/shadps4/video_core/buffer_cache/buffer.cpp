@@ -175,6 +175,18 @@ void UniqueBuffer::Create(vk::BufferCreateInfo& buffer_ci, MemoryType mem_type,
         auto bda_result = device.getBufferAddress(bda_info);
         ASSERT_MSG(bda_result != 0, "Failed to get buffer device address");
         bda_addr = bda_result;
+        // GPU address range of each sparse buffer, for comparing with KGSL fault reports.
+        static const bool log_sparse = [] {
+            const char* env = std::getenv("GOW3_SPARSE_BIND_LOG");
+            return env && env[0] == '1';
+        }();
+        if (log_sparse && (buffer_ci.flags & vk::BufferCreateFlagBits::eSparseBinding)) {
+            std::fprintf(stderr, "GPU: sparse buffer gpu=0x%llx..0x%llx size=%llu MiB\n",
+                         static_cast<unsigned long long>(bda_addr),
+                         static_cast<unsigned long long>(bda_addr + buffer_ci.size),
+                         static_cast<unsigned long long>(buffer_ci.size >> 20));
+            std::fflush(stderr);
+        }
     }
 }
 

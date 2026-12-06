@@ -53,7 +53,14 @@ void SetObjectName(vk::Device device, const HandleType& handle, const char* form
 }
 
 template <StringLiteral msg = "">
-static void Check(vk::Result r) {
+static void Check(vk::Result r,
+                  std::source_location location = std::source_location::current()) {
+    if (r != vk::Result::eSuccess) {
+        // ASSERT_MSG reports this template's line, not the failing call.
+        std::fprintf(stderr, "Vulkan check failed: %s at %s:%u (%s)\n", vk::to_string(r).c_str(),
+                     location.file_name(), location.line(), location.function_name());
+        std::fflush(stderr);
+    }
     if constexpr (msg.len <= 1) {
         ASSERT_MSG(r == vk::Result::eSuccess, "vk::Result={}", vk::to_string(r));
     } else {

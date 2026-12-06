@@ -438,7 +438,11 @@ void VideoOutDriver::Flip(const Request& req) {
         };
         static auto transfer_previous = read_transfer_stats();
         const auto now = Clock::now();
-        worst = std::max(worst, std::chrono::duration<double,std::milli>(now-last).count());
+        const double interval_ms = std::chrono::duration<double,std::milli>(now-last).count();
+        worst = std::max(worst, interval_ms);
+        // Local benchmark: every flip interval of this window, for the pacing line below.
+        static std::vector<double> window_ms;
+        window_ms.push_back(interval_ms);
         last = now;
         ++frames;
         const double window = std::chrono::duration<double>(now-start).count();
@@ -458,6 +462,49 @@ void VideoOutDriver::Flip(const Request& req) {
                         Vulkan::g_gow3_async_ns.exchange(0)/1e6,
                         Vulkan::g_gow3_compile_wait_ns.exchange(0)/1e6,
                         Vulkan::g_gow3_pending_draws.exchange(0));
+            // Frame pacing over this window (percentiles, 1% low, hitches), for the bench kit.
+            if (!window_ms.empty()) {
+                std::vector<double> sorted = window_ms;
+                std::sort(sorted.begin(), sorted.end());
+                const auto pct = [&](double p) {
+                    const size_t i = std::min(sorted.size() - 1,
+                                              static_cast<size_t>(p * double(sorted.size() - 1) + 0.5));
+                    return sorted[i];
+                };
+                const size_t slow_n = std::max<size_t>(1, sorted.size() / 100);
+                double slow_ms = 0;
+                for (size_t i = sorted.size() - slow_n; i < sorted.size(); ++i) slow_ms += sorted[i];
+                slow_ms /= double(slow_n);
+                unsigned over50 = 0, over100 = 0;
+                for (const double v : sorted) {
+                    over50 += v > 50.0;
+                    over100 += v > 100.0;
+                }
+                std::printf("TLOU frame pacing: frames=%zu p50=%.2fms p95=%.2fms p99=%.2fms "
+                            "low1%%=%.1ffps over50=%u over100=%u\n",
+                            sorted.size(), pct(0.50), pct(0.95), pct(0.99),
+                            slow_ms > 0 ? 1000.0 / slow_ms : 0.0, over50, over100);
+            }
+#ifndef _WIN32
+            // Process memory and buffer arenas, for the bench kit.
+            {
+                long rss_kb = -1, swap_kb = -1;
+                if (std::FILE* status = std::fopen("/proc/self/status", "r")) {
+                    char line[256];
+                    while (std::fgets(line, sizeof(line), status)) {
+                        if (std::strncmp(line, "VmRSS:", 6) == 0) rss_kb = std::atol(line + 6);
+                        else if (std::strncmp(line, "VmSwap:", 7) == 0) swap_kb = std::atol(line + 7);
+                    }
+                    std::fclose(status);
+                }
+                std::printf("TLOU memory: rss=%ldMiB swap=%ldMiB arenas=%lluMiB arenas-in-use=%lluMiB "
+                            "arenas-released=%lluMiB\n",
+                            rss_kb >= 0 ? rss_kb / 1024 : -1, swap_kb >= 0 ? swap_kb / 1024 : -1,
+                            static_cast<unsigned long long>(Gow3Stats::arena_memory_bytes.load() >> 20),
+                            static_cast<unsigned long long>(Gow3Stats::arena_in_use_bytes.load() >> 20),
+                            static_cast<unsigned long long>(Gow3Stats::arena_released_bytes.load() >> 20));
+            }
+#endif
             const auto transfer_now=read_transfer_stats();
             std::array<double,12> delta{};
             for (unsigned i=0;i<delta.size();++i)
@@ -473,6 +520,7 @@ void VideoOutDriver::Flip(const Request& req) {
                         delta[4]/1e6,delta[5]/1e6,delta[6]/1e6,delta[7]/1e6,delta[8]/1e6,
                         delta[9]/1e6,delta[10]/1e6,delta[11]/1e6);
             frames=0;worst=0;start=now;
+            window_ms.clear();
         }
     }
     if (frame_stats) {
