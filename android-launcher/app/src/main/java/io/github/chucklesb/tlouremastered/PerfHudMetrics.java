@@ -1,4 +1,4 @@
-// Adapted from Daedalus GoW3 9b2f68e; shared launcher/in-game HUD.
+// Adapted from the upstream GoW3 launcher (9b2f68e); shared launcher/in-game HUD.
 package io.github.chucklesb.tlouremastered;
 
 import java.io.BufferedReader;

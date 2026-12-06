@@ -103,11 +103,8 @@ final class TlouDialogs {
 
         TextView title=text(activity,"TLOU — logs",20,INK);
         title.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));
+        title.setPadding(0,0,0,dp(activity,12));
         panel.addView(title);
-        TextView subtitle=text(activity,"DAEDALUS / ANDROID  •  v"+version(activity),11,OLIVE);
-        subtitle.setLetterSpacing(.08f);
-        subtitle.setPadding(0,dp(activity,6),0,dp(activity,12));
-        panel.addView(subtitle);
 
         ScrollView scroll=new ScrollView(activity);
         scroll.setFillViewport(false);

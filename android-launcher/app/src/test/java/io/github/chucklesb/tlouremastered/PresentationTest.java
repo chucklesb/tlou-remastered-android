@@ -11,6 +11,8 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import java.io.File;
 import java.io.FileOutputStream;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
@@ -40,6 +42,11 @@ public class PresentationTest {
         if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++)text.append(labels(((ViewGroup)view).getChildAt(i)));
         return text.toString();
     }
+    private void clickable(View view,List<View> out) {
+        if(view.isClickable())out.add(view);
+        if(view instanceof ViewGroup)for(int i=0;i<((ViewGroup)view).getChildCount();i++)
+            clickable(((ViewGroup)view).getChildAt(i),out);
+    }
     private void render(View view,int width,String name) throws Exception {
         view.measure(View.MeasureSpec.makeMeasureSpec(width,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(0,View.MeasureSpec.UNSPECIFIED));
         int height=view.getMeasuredHeight();assertTrue(height>0);view.layout(0,0,width,height);
@@ -48,18 +55,41 @@ public class PresentationTest {
         File out=new File("build/reports/ui",name);out.getParentFile().mkdirs();
         try(FileOutputStream stream=new FileOutputStream(out)){assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG,100,stream));}
     }
-    @Test public void aboutMatchesContactProjectCardsWithoutResearchLabels() throws Exception {
+    @Test public void aboutUsesTappableCardsWithoutOpenButtons() throws Exception {
         try(var controller=Robolectric.buildActivity(Activity.class).setup()) {
             Activity a=controller.get();PortSettings.prefs(a).edit().putString("ui_language","pt").commit();
-            LinearLayout about=AboutPanel.create(a,()->{},()->{});a.setContentView(about);
+            int[] clicks={0,0};
+            LinearLayout about=AboutPanel.create(a,()->clicks[0]++,()->clicks[1]++);a.setContentView(about);
             String text=labels(about);
-            assertTrue(text.contains("@daedalusemulator"));assertTrue(text.contains("ravencaio/tlou-remastered-pc"));
+            assertTrue(text.contains("chucklesb/tlou-remastered-android"));
+            assertTrue(text.contains("erickmendes22/tlou-remastered-android"));
+            assertTrue(text.contains("ravencaio/tlou-remastered-pc"));
+            assertTrue(text.contains("Port Android original"));
+            assertTrue(text.contains("Port PC original"));
             assertTrue(text.contains("Bugs e sugestões"));
+            assertTrue(text.contains("GitHub Issues"));
+            assertTrue(text.contains("Ver logs"));
+            assertTrue(text.contains("Exportar logs"));
+            assertTrue(text.contains("Logs do launcher e do jogo"));
+            assertTrue(text.contains("ZIP com logs e dados do dispositivo"));
+            assertFalse(text.contains("Daedalus"));
+            assertFalse(text.contains("Abrir"));
+            assertFalse(text.contains("Versão"));
+            assertFalse(text.contains("THE LAST OF US REMASTERED"));
             assertFalse(text.contains("Execução da CPU"));
             assertFalse(text.contains("ARM64 recompilado (AOT)"));
             assertFalse(text.contains("Port para Android com runtime Bionic."));
             assertFalse(text.contains("CUSA00552"));
             assertFalse(text.toLowerCase().contains("log 32"));assertFalse(text.toLowerCase().contains("readback"));
+            List<View> rows=new ArrayList<>();clickable(about,rows);
+            assertEquals(6,rows.size());
+            for(View row:rows) {
+                assertTrue(row.getMinimumHeight()>=64);
+                String description=String.valueOf(row.getContentDescription());
+                if(description.startsWith("Ver logs"))row.performClick();
+                else if(description.startsWith("Exportar logs"))row.performClick();
+            }
+            assertEquals(1,clicks[0]);assertEquals(1,clicks[1]);
             render(about,411,"about-pt.png");
             PortSettings.prefs(a).edit().putString("ui_language","en").commit();
             render(AboutPanel.create(a,()->{},()->{}),411,"about-en.png");

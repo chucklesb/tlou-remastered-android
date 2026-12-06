@@ -5,7 +5,7 @@ import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
 import java.util.Locale;
 
-/** Single-line presentation and original colors from the Daedalus inFAMOUS HUD. */
+/** Single-line presentation and original colors from the upstream inFAMOUS HUD. */
 final class HudPresentation {
     static final int FPS_COLOR=0xff76ff03, GPU_COLOR=0xffe040fb, CPU_COLOR=0xff00e5ff;
     static SpannableString text(String mode,double fps,double gpu,double cpu,boolean showGpu,boolean showCpu) {

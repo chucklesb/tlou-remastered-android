@@ -51,7 +51,7 @@ final class PortMenu {
         LinearLayout root=new LinearLayout(activity);root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(20),dp(16),dp(20),dp(18));root.setBackgroundColor(BG);
         LinearLayout header=new LinearLayout(activity);header.setGravity(Gravity.CENTER_VERTICAL);
-        TextView title=text("THE LAST OF US / DAEDALUS",15,INK);
+        TextView title=text("THE LAST OF US / REMASTERED",15,INK);
         title.setTypeface(Typeface.create("sans-serif-condensed",Typeface.BOLD));
         header.addView(title,new LinearLayout.LayoutParams(0,-2,1));
         Button close=new Button(activity);close.setText("×");close.setTextSize(22);close.setAllCaps(false);
