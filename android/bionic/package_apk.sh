@@ -143,5 +143,7 @@ require_command_regex 'assets/tools[.]zip' unzip -Z -1 "$apk"
 require_command_regex 'assets/runtime-aot/libgow3cpu[.]so' unzip -Z -1 "$apk"
 require_command_regex 'assets/runtime-aot/libbbcpu[.]so' unzip -Z -1 "$apk"
 require_command_regex 'lib/arm64-v8a/libpython3[.]13[.]so' unzip -Z -1 "$apk"
-sha256sum "$apk" > "$apk.sha256"
+# The checksum is a release asset: write the basename so it verifies beside the
+# APK wherever the user downloaded it, not at the builder's absolute path.
+(cd "$(dirname "$apk")" && sha256sum "$(basename "$apk")" > "$(basename "$apk").sha256")
 echo "TLOU v0.2.1 APK signed and validated: $apk"
